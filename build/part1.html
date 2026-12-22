@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설계변경 실정보고 검토</title>
+<meta name="claude:search" content="협력사가 제출한 건설 설계변경 실정보고(내역서, 단가산출서, 일위대가, 자재비 근거자료) 엑셀 파일을 올리면 수량·단가·품셈·제비율을 자동 검산하고 지적사항을 등급별로 정리해 주는 실무 검토 도구입니다. 2026년 건설공사 표준품셈과 노임·할증·제비율 기준표를 내장했고 화면에서 직접 수정할 수 있습니다. 검토가 끝나면 판정, 금액 조정 내역, 지적사항 총괄표가 담긴 A4 검토보고서를 만들어 저장합니다. 공무팀 원가검토서, 설계변경 심사표, 실정보고 검토의견서라고도 부릅니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Nanum+Myeongjo:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* 레이아웃: 상단 고정 바 + 탭 전환 단일 열. 문서(보고서)는 A4 폭 용지 위에 올림. */
+:root{
+  --bg:#eff1f4;
+  --surface:#ffffff;
+  --surface-2:#f7f8fa;
+  --ink:#16202b;
+  --muted:#5d6b7a;
+  --line:#d7dde4;
+  --line-strong:#b9c2cd;
+  --accent:#1f4e79;
+  --accent-ink:#ffffff;
+  --accent-soft:#e6eef6;
+  --ok:#136f4f;
+  --ok-soft:#e2f2ea;
+  --warn:#9a6208;
+  --warn-soft:#fbf0dc;
+  --crit:#a52019;
+  --crit-soft:#fbe6e4;
+  --info:#3c5a74;
+  --info-soft:#e9eef3;
+  --up:#b3261e;
+  --up-soft:#fbe6e4;
+  --dn:#1b5fa8;
+  --dn-soft:#e6eef8;
+  --shadow:0 1px 2px rgba(22,32,43,.06),0 8px 24px rgba(22,32,43,.07);
+  --radius:8px;
+  --mono:"Noto Sans KR",system-ui,sans-serif;
+  --body:"Noto Sans KR","Malgun Gothic",system-ui,-apple-system,sans-serif;
+  --display:"Nanum Myeongjo","Batang",serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#13181e;
+    --surface:#1b222a;
+    --surface-2:#222a33;
+    --ink:#e7ecf2;
+    --muted:#9aa9b8;
+    --line:#2f3942;
+    --line-strong:#44515d;
+    --accent:#7fb2e0;
+    --accent-ink:#0f1620;
+    --accent-soft:#1e2d3c;
+    --ok:#6cc79c;
+    --ok-soft:#17302a;
+    --warn:#e0ad5c;
+    --warn-soft:#33281a;
+    --crit:#f08a81;
+    --crit-soft:#361e1d;
+    --info:#9db6cc;
+    --info-soft:#212b35;
+    --up:#f08a81;
+    --up-soft:#361e1d;
+    --dn:#7fb2e0;
+    --dn-soft:#1b2a39;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#13181e; --surface:#1b222a; --surface-2:#222a33; --ink:#e7ecf2; --muted:#9aa9b8;
+  --line:#2f3942; --line-strong:#44515d; --accent:#7fb2e0; --accent-ink:#0f1620; --accent-soft:#1e2d3c;
+  --ok:#6cc79c; --ok-soft:#17302a; --warn:#e0ad5c; --warn-soft:#33281a; --crit:#f08a81; --crit-soft:#361e1d;
+  --info:#9db6cc; --info-soft:#212b35;
+  --up:#f08a81; --up-soft:#361e1d; --dn:#7fb2e0; --dn-soft:#1b2a39;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:var(--body);font-size:14px;line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,h4{margin:0;text-wrap:balance;font-weight:700;letter-spacing:-.01em}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums}
+
+/* ───── 상단 바 ───── */
+.topbar{
+  position:sticky;top:0;z-index:30;background:var(--surface);
+  border-bottom:1px solid var(--line);
+}
+.topbar-in{
+  max-width:1360px;margin:0 auto;padding:12px 20px 0;
+  display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-start;
+}
+.brand{display:flex;gap:11px;align-items:center;min-width:0}
+.brand-mark{
+  width:34px;height:34px;flex:none;border-radius:6px;background:var(--accent);
+  display:grid;place-items:center;color:var(--accent-ink);font-weight:700;font-size:15px;
+  font-family:var(--display);
+}
+.brand h1{font-size:17px;line-height:1.25}
+.brand p{font-size:11.5px;color:var(--muted);letter-spacing:.02em}
+.topbar-right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.std-chip{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+  background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);
+  font-size:11.5px;font-weight:500;
+}
+.std-chip b{font-weight:700}
+.tabs{
+  max-width:1360px;margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto;
+}
+.tab{
+  appearance:none;background:none;border:0;border-bottom:2px solid transparent;
+  padding:11px 14px 9px;color:var(--muted);cursor:pointer;white-space:nowrap;
+  font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:7px;
+}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+.tab .step{
+  width:19px;height:19px;border-radius:50%;display:grid;place-items:center;
+  background:var(--surface-2);border:1px solid var(--line);font-size:10.5px;font-weight:700;color:var(--muted);
+}
+.tab[aria-selected="true"] .step{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tab .count{
+  font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--crit-soft);color:var(--crit);font-weight:700;
+}
+
+/* ───── 공통 ───── */
+main{max-width:1360px;margin:0 auto;padding:22px 20px 80px}
+.view{display:none}
+.view.on{display:block}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.card-h{
+  padding:13px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+}
+.card-h h2{font-size:14.5px}
+.card-h .sub{font-size:12px;color:var(--muted)}
+.card-b{padding:16px}
+.grid{display:grid;gap:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.spacer{flex:1 1 auto}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.tiny{font-size:11px}
+.btn{
+  appearance:none;border:1px solid var(--line-strong);background:var(--surface);
+  padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:500;
+  display:inline-flex;align-items:center;gap:7px;transition:background .12s,border-color .12s;
+}
+.btn:hover{background:var(--surface-2);border-color:var(--muted)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--surface-2);color:var(--ink)}
+.btn.sm{padding:5px 10px;font-size:12px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:11.5px;color:var(--muted);font-weight:500;letter-spacing:.01em}
+.field input,.field select,.field textarea{
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:5px;padding:7px 9px;
+  font-size:13px;width:100%;
+}
+.field textarea{resize:vertical;min-height:62px;line-height:1.5}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;
+  font-size:11px;font-weight:700;letter-spacing:.01em;white-space:nowrap;
+}
+.pill.crit{background:var(--crit-soft);color:var(--crit)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.minor{background:var(--info-soft);color:var(--info)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.flat{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.pill.up{background:var(--up-soft);color:var(--up)}
+.pill.dn{background:var(--dn-soft);color:var(--dn)}
+.pill.new{background:var(--accent-soft);color:var(--accent)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table.data{border-collapse:collapse;width:100%;font-size:12.5px;min-width:600px}
+table.data th,table.data td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+table.data thead th{
+  background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;
+  position:sticky;top:0;white-space:nowrap;letter-spacing:.02em;
+}
+table.data td.n,table.data th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.data tbody tr:hover{background:var(--surface-2)}
+table.data tr.sum td{font-weight:700;background:var(--surface-2)}
+.flag{color:var(--crit);font-weight:700}
+.empty{
+  padding:44px 20px;text-align:center;color:var(--muted);font-size:13px;
+}
+.note{
+  border-left:3px solid var(--accent);background:var(--accent-soft);
+  padding:10px 13px;border-radius:0 6px 6px 0;font-size:12.5px;line-height:1.6;
+}
+.note.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.note.crit{border-left-color:var(--crit);background:var(--crit-soft)}
+
+/* ───── 1. 업로드 ───── */
+.upload-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:16px;align-items:start}
+@media (max-width:980px){.upload-grid{grid-template-columns:minmax(0,1fr)}}
+.drop{
+  border:2px dashed var(--line-strong);border-radius:var(--radius);background:var(--surface-2);
+  padding:30px 20px;text-align:center;transition:border-color .15s,background .15s;cursor:pointer;
+}
+.drop.hot{border-color:var(--accent);background:var(--accent-soft)}
+.drop h3{font-size:15px;margin-bottom:4px}
+.drop p{font-size:12.5px;color:var(--muted)}
+.drop .kinds{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.drop .kinds span{
+  font-size:11px;padding:3px 9px;border-radius:999px;background:var(--surface);
+  border:1px solid var(--line);color:var(--muted);
+}
+.filelist{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.fileitem{
+  display:flex;gap:11px;align-items:center;padding:10px 12px;border:1px solid var(--line);
+  border-radius:6px;background:var(--surface);
+}
+.fileitem .ico{
+  width:30px;height:30px;flex:none;border-radius:5px;background:var(--ok-soft);color:var(--ok);
+  display:grid;place-items:center;font-size:10px;font-weight:700;
+}
+.fileitem .meta{min-width:0;flex:1 1 180px}
+.fileitem .meta .nm{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fileitem .meta .dt{font-size:11.5px;color:var(--muted)}
+.fileitem select{
+  border:1px solid var(--line-strong);border-radius:5px;padding:5px 7px;font-size:12px;background:var(--surface);
+}
+.checklist{display:flex;flex-direction:column;gap:7px}
+.checklist li{display:flex;gap:9px;align-items:center;font-size:13px;list-style:none}
+.checklist .mk{
+  width:18px;height:18px;border-radius:50%;flex:none;display:grid;place-items:center;
+  font-size:11px;font-weight:700;background:var(--surface-2);color:var(--muted);border:1px solid var(--line);
+}
+.checklist .mk.on{background:var(--ok);color:#fff;border-color:var(--ok)}
+.checklist .mk.off{background:var(--crit-soft);color:var(--crit);border-color:var(--crit)}
+.form2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.form2 .wide{grid-column:1/-1}
+@media (max-width:560px){.form2{grid-template-columns:1fr}}
+
+/* ───── 2. 데이터 ───── */
+.sheet-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.sheet-tab{
+  padding:6px 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);
+  font-size:12.5px;cursor:pointer;
+}
+.sheet-tab[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.mapgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+
+/* ───── 3. 검토 결과 ───── */
+.verdict{
+  display:flex;gap:16px;align-items:center;padding:16px 18px;border-radius:var(--radius);
+  border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow);flex-wrap:wrap;
+}
+.verdict .stamp{
+  font-family:var(--display);font-size:22px;font-weight:700;padding:10px 20px;border:2.5px solid currentColor;
+  border-radius:6px;letter-spacing:.06em;white-space:nowrap;
+}
+.verdict.v-crit .stamp{color:var(--crit)}
+.verdict.v-warn .stamp{color:var(--warn)}
+.verdict.v-ok .stamp{color:var(--ok)}
+.verdict .vtext{min-width:200px;flex:1 1 320px}
+.verdict .vtext h2{font-size:15px;margin-bottom:3px}
+.verdict .vtext p{font-size:12.5px;color:var(--muted);line-height:1.6}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px}
+.tile{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:13px 15px;
+  box-shadow:var(--shadow);position:relative;overflow:hidden;
+}
+.tile .lb{font-size:11.5px;color:var(--muted);font-weight:500}
+.tile .vl{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:3px}
+.tile .sb{font-size:11.5px;color:var(--muted);margin-top:2px}
+.tile.accentbar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+.tile.cut .vl{color:var(--crit)}
+.tile.keep .vl{color:var(--ok)}
+.sevbar{display:flex;height:8px;border-radius:999px;overflow:hidden;background:var(--surface-2);margin-top:9px}
+.sevbar i{display:block;height:100%}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.fbtn{
+  padding:5px 11px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);
+  font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;
+}
+.fbtn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.finding{
+  border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);
+  display:grid;grid-template-columns:4px 1fr;overflow:hidden;box-shadow:var(--shadow);
+}
+.finding .stripe{background:var(--line)}
+.finding.s-crit .stripe{background:var(--crit)}
+.finding.s-warn .stripe{background:var(--warn)}
+.finding.s-minor .stripe{background:var(--info)}
+.finding .fb{padding:12px 15px;min-width:0}
+.finding .fh{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.finding .code{
+  font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.06em;
+  border:1px solid var(--line);padding:1px 7px;border-radius:4px;
+}
+.finding h4{font-size:13.5px;flex:1 1 220px;min-width:0}
+.finding .amt{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--crit);white-space:nowrap}
+.finding .loc{font-size:11.5px;color:var(--muted);margin-bottom:7px}
+.finding dl{display:grid;grid-template-columns:62px 1fr;gap:4px 10px;margin:0;font-size:12.5px;line-height:1.6}
+.finding dt{color:var(--muted);font-size:11.5px;font-weight:500;padding-top:1px}
+.finding dd{margin:0}
+.finding dd code{
+  background:var(--surface-2);border:1px solid var(--line);border-radius:3px;padding:0 4px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
+}
+.rulegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.ruleitem{
+  display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line);
+  border-radius:6px;background:var(--surface);font-size:12.5px;
+}
+.ruleitem .dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;background:var(--ok)}
+.ruleitem.hit .dot{background:var(--crit)}
+.ruleitem.skip .dot{background:var(--line-strong)}
+.ruleitem .rn{font-weight:500}
+.ruleitem .rd{font-size:11px;color:var(--muted)}
+
+/* 검토자 기입 */
+.entry{
+  margin-top:11px;padding:11px 12px;border:1px dashed var(--line-strong);border-radius:6px;
+  background:var(--surface-2);
+}
+.entry h5{font-size:11.5px;color:var(--muted);font-weight:700;letter-spacing:.03em;margin:0 0 8px}
+.entry .eg{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:9px}
+.entry .eg .wide{grid-column:1/-1}
+.entry input,.entry select,.entry textarea{
+  width:100%;background:var(--surface);border:1px solid var(--line-strong);border-radius:5px;
+  padding:5px 7px;font-size:12.5px;
+}
+.entry textarea{min-height:48px;resize:vertical;line-height:1.5}
+.entry label{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+.entry input.n{text-align:right;font-variant-numeric:tabular-nums}
+.jd{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.jd.accept{background:var(--ok-soft);color:var(--ok)}
+.jd.part{background:var(--warn-soft);color:var(--warn)}
+.jd.reject{background:var(--crit-soft);color:var(--crit)}
+.jd.hold{background:var(--info-soft);color:var(--info)}
+.jd.none{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.data td.redcell{color:var(--up);font-weight:700}
+
+/* ───── 4. 보고서 ───── */
+.paper{
+  background:#fff;color:#111;max-width:860px;margin:0 auto;padding:46px 52px 60px;
+  box-shadow:0 2px 6px rgba(0,0,0,.12),0 18px 48px rgba(0,0,0,.14);border-radius:2px;
+  font-size:12.5px;line-height:1.65;
+}
+:root[data-theme="dark"] .paper,:root:not([data-theme="light"]) .paper{color:#111}
+.paper h1,.paper h2,.paper h3{color:#111}
+.paper .doc-head{text-align:center;border-bottom:2.5px solid #111;padding-bottom:14px;margin-bottom:6px}
+.paper .doc-head .org{font-size:11.5px;letter-spacing:.3em;color:#555}
+.paper .doc-head h1{font-family:var(--display);font-size:27px;letter-spacing:.12em;margin:7px 0 6px}
+.paper .doc-head .sub{font-size:11.5px;color:#555;letter-spacing:.04em}
+.paper .docno{display:flex;justify-content:space-between;font-size:11px;color:#555;margin:8px 0 22px}
+.paper h2.sec{
+  font-size:14px;margin:26px 0 9px;padding-left:9px;border-left:4px solid #1f4e79;color:#1f4e79;
+  font-family:var(--display);letter-spacing:.02em;
+}
+.paper table{border-collapse:collapse;width:100%;font-size:11.5px;margin:0 0 6px}
+.paper th,.paper td{border:1px solid #9aa3ad;padding:5px 7px;vertical-align:middle}
+.paper th{background:#eef2f6;font-weight:700;text-align:center;color:#1f3a52}
+.paper td.n{text-align:right;font-variant-numeric:tabular-nums}
+.paper td.c{text-align:center}
+.paper .lead{
+  border:1px solid #9aa3ad;background:#f6f8fa;padding:13px 15px;margin-bottom:6px;font-size:12px;line-height:1.75;
+}
+.paper .stampbox{
+  float:right;width:220px;border:1px solid #9aa3ad;margin:0 0 10px 14px;font-size:10.5px;text-align:center;
+}
+.paper .stampbox .r{display:grid;grid-template-columns:52px 1fr;}
+.paper .stampbox .r > div{border-bottom:1px solid #9aa3ad;padding:3px 4px}
+.paper .stampbox .r > div:first-child{border-right:1px solid #9aa3ad;background:#eef2f6;font-weight:700}
+.paper .stampbox .r:last-child > div{border-bottom:0}
+.paper .sign{margin-top:34px;text-align:center;font-size:12.5px;line-height:2.1}
+.paper .sign .date{letter-spacing:.1em;margin-bottom:14px}
+.paper .sign .who{display:flex;justify-content:center;gap:34px;flex-wrap:wrap}
+.paper .sign .who span{border-bottom:1px solid #111;min-width:150px;display:inline-block;padding:0 6px 2px}
+.paper .fin{border-top:1px solid #c4ccd4;margin-top:10px;padding-top:7px;font-size:10.5px;color:#666}
+.paper .verd{
+  display:inline-block;border:2.5px solid currentColor;padding:5px 16px;font-family:var(--display);
+  font-size:17px;font-weight:700;letter-spacing:.1em;
+}
+.paper .verd.c{color:#a52019}.paper .verd.w{color:#9a6208}.paper .verd.o{color:#136f4f}
+.paper ul.rec{margin:4px 0 0;padding-left:19px}
+.paper ul.rec li{margin-bottom:4px}
+/* 정부 공문서(실정보고) 양식 */
+.paper.gov{font-size:13px;line-height:1.85;padding:40px 48px 46px}
+.paper.gov .gv-org{text-align:center;font-family:var(--display);font-size:25px;font-weight:700;letter-spacing:.28em;margin:0 0 4px}
+.paper.gov .gv-rule{border-bottom:1.6px solid #111;margin:10px 0 16px}
+.paper.gov .gv-line{display:flex;gap:12px;margin-bottom:3px}
+.paper.gov .gv-line .lb{width:62px;flex:none;font-weight:700;letter-spacing:.3em}
+.paper.gov .gv-ttl{font-weight:700;margin:4px 0 16px;display:flex;gap:12px}
+.paper.gov .gv-ttl .lb{width:62px;flex:none;letter-spacing:.3em}
+.paper.gov .gv-body p{margin:0 0 5px}
+.paper.gov .gv-body .d1{margin-left:0}
+.paper.gov .gv-body .d2{margin-left:17px}
+.paper.gov .gv-body .d3{margin-left:34px}
+.paper.gov .gv-att{margin:16px 0 0;display:flex;gap:12px}
+.paper.gov .gv-att .lb{width:62px;flex:none;font-weight:700;letter-spacing:.3em}
+.paper.gov .gv-signer{text-align:center;font-family:var(--display);font-size:21px;font-weight:700;letter-spacing:.22em;margin:30px 0 8px;position:relative}
+.paper.gov .gv-seal{
+  display:inline-block;width:46px;height:46px;border:1.4px solid #a52019;border-radius:50%;
+  color:#a52019;font-size:9.5px;line-height:46px;letter-spacing:0;font-family:var(--body);
+  vertical-align:middle;margin-left:12px;font-weight:400;
+}
+.paper.gov .gv-foot{border-top:1.6px solid #111;margin-top:22px;padding-top:7px;font-size:10.5px;line-height:1.7;color:#333}
+.paper.gov .gv-foot .r{display:flex;gap:14px;flex-wrap:wrap}
+.paper.gov .gv-foot b{letter-spacing:.1em}
+.paper .att-page{border-top:1px dashed #9aa3ad;margin-top:30px;padding-top:18px}
+.paper .att-page h3{font-family:var(--display);font-size:15px;margin-bottom:9px;letter-spacing:.04em}
+.paper tr.sum td,.paper tr.sum th{background:#f4f6f8;font-weight:700}
+.paper thead th{background:#eef2f6}
+.paper .pill{border:1px solid #9aa3ad;background:#fff;color:#333;font-weight:400;padding:1px 7px}
+.paper .pill.new{background:#e6eef6;color:#1f4e79;border-color:#1f4e79}
+.paper .pill.up{background:#fbe6e4;color:#a52019;border-color:#a52019}
+.paper .pill.dn{background:#e6eef8;color:#1b5fa8;border-color:#1b5fa8}
+.paper .pill.warn{background:#fbf0dc;color:#9a6208;border-color:#9a6208}
+.paper td.up{color:#a52019;text-align:right;font-variant-numeric:tabular-nums}
+.paper td.dn{color:#1b5fa8;text-align:right;font-variant-numeric:tabular-nums}
+.report-bar{
+  position:sticky;top:94px;z-index:10;display:flex;gap:9px;flex-wrap:wrap;align-items:center;
+  padding:11px 15px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  margin-bottom:18px;box-shadow:var(--shadow);
+}
+@media print{
+  .topbar,.report-bar,.view:not(.on),#toast{display:none!important}
+  body{background:#fff}
+  main{padding:0;max-width:none}
+  .paper{box-shadow:none;max-width:none;padding:0}
+  @page{size:A4;margin:16mm 14mm}
+}
+
+/* ───── 5. 기준 DB ───── */
+.dbnav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.editcell{
+  border:1px solid transparent;background:transparent;width:100%;text-align:right;
+  font-variant-numeric:tabular-nums;border-radius:4px;padding:2px 4px;font-size:12.5px;
+}
+.editcell:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.editcell:focus{border-color:var(--accent);background:var(--surface);outline:none}
+.srch{
+  border:1px solid var(--line-strong);border-radius:6px;padding:7px 11px;font-size:13px;min-width:200px;
+  background:var(--surface);
+}
+#toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(14px);
+  background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:13px;
+  box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:90;
+}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="brand-mark">檢</div>
+      <div>
+        <h1>설계변경 실정보고 검토</h1>
+        <p>협력사 제출자료 원가 검산 · 품셈 대비 적정성 심사</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="std-chip" title="국토교통부 2025.12.23 공고 / 2026.1.1 시행">적용 품셈 <b>2026년 건설공사 표준품셈</b></span>
+      <button class="btn sm ghost" id="btnTheme" type="button">화면 전환</button>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="검토 단계">
+    <button class="tab" role="tab" data-view="upload" aria-selected="true"><span class="step">1</span>자료 접수</button>
+    <button class="tab" role="tab" data-view="data" aria-selected="false"><span class="step">2</span>데이터 확인</button>
+    <button class="tab" role="tab" data-view="review" aria-selected="false"><span class="step">3</span>검토 결과<span class="count" id="tabCount" hidden>0</span></button>
+    <button class="tab" role="tab" data-view="report" aria-selected="false"><span class="step">4</span>검토보고서</button>
+    <button class="tab" role="tab" data-view="std" aria-selected="false"><span class="step">5</span>기준 데이터</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ══ 1. 자료 접수 ══ -->
+  <section class="view on" id="view-upload" role="tabpanel">
+    <div class="upload-grid">
+      <div class="grid">
+        <div class="card">
+          <div class="card-h">
+            <h2>제출자료 업로드</h2>
+            <span class="sub">.xlsx · .xls · .csv — 파일명으로 종류를 자동 판별하고, 틀리면 직접 바꿀 수 있습니다</span>
+          </div>
+          <div class="card-b">
+            <div class="drop" id="drop" tabindex="0" role="button" aria-label="파일 선택 또는 끌어다 놓기">
+              <h3>엑셀 파일을 끌어다 놓으세요</h3>
+              <p>또는 클릭해서 선택 · 여러 개 한 번에 올릴 수 있습니다</p>
+              <div class="kinds">
+                <span>내역서</span><span>단가산출서</span><span>일위대가</span>
+                <span>자재비 근거(견적·물가자료)</span><span>중기사용료</span><span>기타</span>
+              </div>
+            </div>
+            <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv" class="sr">
+            <div class="filelist" id="fileList"></div>
+            <div class="row" style="margin-top:14px">
+              <button class="btn primary" id="btnRun" type="button">검토 실행</button>
+              <button class="btn" id="btnDemo" type="button">예시 실정보고 불러오기</button>
+              <button class="btn ghost" id="btnClear" type="button">전체 지우기</button>
+              <span class="spacer"></span>
+              <span class="small muted" id="loadState">접수된 파일 없음</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h2>제출서류 구비 현황</h2><span class="sub">실정보고 접수 요건</span></div>
+          <div class="card-b"><ul class="checklist" id="docCheck"></ul></div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <div class="card-h"><h2>실정보고 개요</h2></div>
+          <div class="card-b">
+            <div class="form2">
+              <div class="field wide"><label for="f_project">공사명</label><input id="f_project" value=""></div>
+              <div class="field"><label for="f_vendor">협력사(제출자)</label><input id="f_vendor" value=""></div>
+              <div class="field"><label for="f_docno">실정보고 번호</label><input id="f_docno" value=""></div>
+              <div class="field"><label for="f_recv">접수일</label><input id="f_recv" type="date"></div>
+              <div class="field"><label for="f_rev">검토일</label><input id="f_rev" type="date"></div>
+              <div class="field"><label for="f_trade">공종</label><input id="f_trade" value=""></div>
+              <div class="field"><label for="f_reviewer">검토자 / 부서</label><input id="f_reviewer" value=""></div>
+              <div class="field wide"><label for="f_reason">설계변경 사유</label><textarea id="f_reason"></textarea></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h2>계약 조건</h2><span class="sub">단가 적용 원칙 판정에 사용</span></div>
+          <div class="card-b">
+            <div class="form2">
+              <div class="field">
+                <label for="f_ctype">계약 방식</label>
+                <select id="f_ctype">
+                  <option value="public">공공 (국가·지방계약법)</option>
+                  <option value="private" selected>민간 도급 (계약서 조건)</option>
+                </select>
+              </div>
+              <div class="field"><label for="f_award">낙찰률 / 계약단가율 (%)</label><input id="f_award" type="number" step="0.01" value="87.75"></div>
+              <div class="field">
+                <label for="f_newrule">신규비목 단가 적용</label>
+                <select id="f_newrule">
+                  <option value="award" selected>설계단가 × 낙찰률</option>
+                  <option value="nego">협의단가 (50:50)</option>
+                  <option value="design">설계단가 그대로</option>
+                </select>
+              </div>
+              <div class="field"><label for="f_tol">검산 허용오차 (원)</label><input id="f_tol" type="number" value="1"></div>
+              <div class="field"><label for="f_qtol">품셈 허용편차 (%)</label><input id="f_qtol" type="number" step="1" value="10"></div>
+              <div class="field"><label for="f_mtol">자재 근거단가 허용초과 (%)</label><input id="f_mtol" type="number" step="1" value="5"></div>
+              <div class="field wide">
+                <label for="f_round">금액 끝수 처리</label>
+                <select id="f_round">
+                  <option value="floor" selected>원 단위 절사</option>
+                  <option value="round">원 단위 반올림</option>
+                  <option value="none">처리 없음</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ 2. 데이터 확인 ══ -->
+  <section class="view" id="view-data" role="tabpanel">
+    <div class="card">
+      <div class="card-h">
+        <h2>읽어들인 데이터</h2>
+        <span class="sub">열 인식이 틀렸으면 아래에서 바로잡은 뒤 다시 검토를 실행하세요</span>
+        <span class="spacer"></span>
+        <button class="btn sm primary" id="btnRun2" type="button">검토 다시 실행</button>
+      </div>
+      <div class="card-b">
+        <div class="sheet-tabs" id="sheetTabs"></div>
+        <div id="mapBox"></div>
+        <div id="dataBox"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ 3. 검토 결과 ══ -->
+  <section class="view" id="view-review" role="tabpanel">
+    <div id="reviewBox">
+      <div class="card"><div class="empty">아직 검토를 실행하지 않았습니다. <b>1. 자료 접수</b>에서 파일을 올리고 <b>검토 실행</b>을 누르세요.</div></div>
+    </div>
+  </section>
+
+  <!-- ══ 4. 보고서 ══ -->
+  <section class="view" id="view-report" role="tabpanel">
+    <div class="report-bar">
+      <div class="field" style="min-width:186px">
+        <label for="f_form">보고서 양식</label>
+        <select id="f_form">
+          <option value="gov" selected>공문서 — 설계변경 실정보고</option>
+          <option value="review">사내 검토서</option>
+        </select>
+      </div>
+      <button class="btn primary" id="btnSaveDoc" type="button">한글(HWP)용 저장</button>
+      <button class="btn" id="btnSaveHtml" type="button">HTML 저장</button>
+      <button class="btn" id="btnSaveCsv" type="button">지적사항 CSV</button>
+      <button class="btn" id="btnCopy" type="button">본문 복사</button>
+      <span class="spacer"></span>
+      <span class="small muted">한글(HWP)용 파일은 한글에서 <b>불러오기</b>로 열어 편집한 뒤 .hwp로 저장하세요.</span>
+    </div>
+    <div class="card" id="govCard" style="margin-bottom:18px">
+      <div class="card-h"><h2>공문 기재사항</h2><span class="sub">공문서 양식에 들어가는 항목입니다</span></div>
+      <div class="card-b">
+        <div class="form2" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+          <div class="field"><label for="g_org">발신기관명</label><input id="g_org" value=""></div>
+          <div class="field"><label for="g_to">수신</label><input id="g_to" value=""></div>
+          <div class="field"><label for="g_via">경유</label><input id="g_via" value=""></div>
+          <div class="field"><label for="g_subject">제목</label><input id="g_subject" value=""></div>
+          <div class="field"><label for="g_signer">발신명의</label><input id="g_signer" value=""></div>
+          <div class="field"><label for="g_drafter">기안자</label><input id="g_drafter" value=""></div>
+          <div class="field"><label for="g_checker">검토자(직위)</label><input id="g_checker" value=""></div>
+          <div class="field"><label for="g_approver">결재권자</label><input id="g_approver" value=""></div>
+          <div class="field"><label for="g_coop">협조자</label><input id="g_coop" value=""></div>
+          <div class="field"><label for="g_sno">시행 문서번호</label><input id="g_sno" value=""></div>
+          <div class="field"><label for="g_sdate">시행일</label><input id="g_sdate" type="date"></div>
+          <div class="field"><label for="g_open">공개구분</label><input id="g_open" value=""></div>
+          <div class="field"><label for="g_addr">주소</label><input id="g_addr" value=""></div>
+          <div class="field"><label for="g_tel">전화 / 전송</label><input id="g_tel" value=""></div>
+          <div class="field"><label for="g_mail">전자우편</label><input id="g_mail" value=""></div>
+        </div>
+      </div>
+    </div>
+    <div id="reportBox"></div>
+  </section>
+
+  <!-- ══ 5. 기준 데이터 ══ -->
+  <section class="view" id="view-std" role="tabpanel">
+    <div class="card">
+      <div class="card-h">
+        <h2>검토 기준 데이터</h2>
+        <span class="sub">값을 직접 고치면 즉시 검토에 반영되고 이 브라우저에 저장됩니다</span>
+        <span class="spacer"></span>
+        <button class="btn sm" id="btnStdReset" type="button">초기값 복원</button>
+      </div>
+      <div class="card-b">
+        <div class="note warn" style="margin-bottom:14px">
+          <b>내장 기준값은 실무 검토용 템플릿입니다.</b> 품셈은 2026년 건설공사 표준품셈(국토교통부 2025.12.23 공고, 2026.1.1 시행 · 1,459개 항목 중 349개 개정)의 대표 항목을 발췌해 넣었고, 노임은 2026년 상반기 건설업 임금실태조사 적용분 기준입니다.
+          실제 심사에 쓰기 전에 공고 원문·공표자료의 수치와 대조해 아래 표를 갱신하거나 품셈 엑셀을 올려 교체하세요. 검토보고서에는 적용한 기준이 그대로 표기됩니다.
+        </div>
+        <div class="dbnav" id="dbNav"></div>
+        <div class="row" style="margin-bottom:12px">
+          <input class="srch" id="stdSearch" placeholder="품명 · 규격 · 직종으로 찾기" type="search">
+          <span class="spacer"></span>
+          <button class="btn sm" id="btnStdUpload" type="button">품셈 엑셀 올리기</button>
+          <input type="file" id="stdFile" accept=".xlsx,.xls,.csv" class="sr">
+        </div>
+        <div id="stdBox"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
