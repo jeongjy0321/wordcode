@@ -28,11 +28,11 @@ const RULES = [
 const SEV_LABEL = { crit:"중대", warn:"보완", minor:"경미" };
 const KIND_LABEL = {
   new:"신규", inc:"증가", dec:"감소", del:"삭제",
-  upx:"단가변경", qtyx:"수량변경", amtx:"금액변경", same:"변동없음"
+  upx:"단가변경", qtyx:"수량변경", amtx:"금액변경", same:"변동없음", listed:"근거미상"
 };
 const KIND_PILL = {
   new:"new", inc:"up", dec:"dn", del:"dn",
-  upx:"warn", qtyx:"warn", amtx:"warn", same:"flat"
+  upx:"warn", qtyx:"warn", amtx:"warn", same:"flat", listed:"warn"
 };
 const JUDGE = {
   "": {t:"미검토", c:"none"}, fix:{t:"지적 확정", c:"reject"}, part:{t:"일부 확정", c:"part"},
@@ -101,15 +101,45 @@ function coverBase(baseStr, v, rows, side){
   return t;
 }
 
-/* ───────── 설계변경 증감(전후) ───────── */
+/* ───────── 설계변경 증감(전후) ─────────
+   원칙 : 변경내역서에 적힌 항목은 근거가 부족하더라도 하나도 빼지 않는다.
+   증액은 증액대로 감액은 감액대로 모두 반영하고, 근거 부족·검산 불일치는
+   항목을 제외하는 사유가 아니라 별도 지적사항으로 남긴다. */
 function analyzeChange(model){
-  /* ① 당초/변경/증감 3단 대비표가 있을 때 */
+  const effOf = r => (r.dAEff || 0);
+  const amtOf = r => (r.totA != null ? r.totA : (((r.matA||0)+(r.labA||0)+(r.expA||0)) || 0));
+  /* 모드와 무관하게 쓰이는 집계 — 증액·감액을 부호별로 전부 담는다 */
+  const pack = (mode, rows, extra) => {
+    const counts = {};
+    Object.keys(KIND_LABEL).forEach(k => counts[k] = rows.filter(r => r.kind === k).length);
+    const incAmt = rows.reduce((a,r)=> a + Math.max(0, effOf(r)), 0);
+    const decAmt = rows.reduce((a,r)=> a + Math.min(0, effOf(r)), 0);
+    const newAmt = rows.filter(r => r.kind === "new")
+                       .reduce((a,r)=> a + (r.cA != null ? r.cA : effOf(r)), 0);
+    return Object.assign({
+      has:true, mode, rows, counts, incAmt, decAmt, newAmt,
+      effSum: incAmt + decAmt,
+      incCount: rows.filter(r => effOf(r) > 0).length,
+      decCount: rows.filter(r => effOf(r) < 0).length,
+      unresolved: rows.filter(r => r.dAFrom === "none"),
+      declaredOnly: rows.filter(r => r.dAFrom === "declared")
+    }, extra);
+  };
+
+  /* ① 당초 / 변경 / 증감 대비표가 있을 때 (가로형·세로형 모두 여기로 온다) */
   if(model.compare.length){
     const rows = model.compare.slice();
     rows.forEach(r => {
       const oq = r.oQty, cq = r.cQty, oa = r.oA, ca = r.cA;
-      r.dQtyCalc = (oq != null || cq != null) ? (cq || 0) - (oq || 0) : null;
+      r.dQtyCalc = (oq != null || cq != null) ? (cq || 0) - (oq || 0)
+                 : (r.dQty != null ? r.dQty : null);
       r.dACalc   = (oa != null || ca != null) ? (ca || 0) - (oa || 0) : null;
+      /* 증감액 확정 순서 : 당초·변경 대비 계산값 → 기재된 증감액 → 증감수량만 있는
+         양식의 금액란. 어느 쪽도 못 구하면 0으로 두되 행 자체는 반드시 남긴다. */
+      if(r.dACalc != null){ r.dAEff = r.dACalc; r.dAFrom = "calc"; }
+      else if(r.dA != null){ r.dAEff = r.dA; r.dAFrom = "declared"; }
+      else if(r.dQty != null && r.totA != null){ r.dAEff = r.totA; r.dAFrom = "amount"; }
+      else { r.dAEff = 0; r.dAFrom = "none"; }
       const hasO = (oq != null && oq !== 0) || (oa != null && oa !== 0);
       const hasC = (cq != null && cq !== 0) || (ca != null && ca !== 0);
       let k = "same";
@@ -117,25 +147,35 @@ function analyzeChange(model){
       else if(hasO && !hasC) k = "del";
       else if(oq != null && cq != null && cq !== oq) k = cq > oq ? "inc" : "dec";
       else if(r.oP != null && r.cP != null && r.oP !== r.cP) k = "upx";
-      else if(r.dACalc) k = r.dACalc > 0 ? "inc" : "dec";
+      else if(r.dAEff) k = r.dAEff > 0 ? "inc" : "dec";
+      /* 당초·변경 대비 없이 증감만 적힌 행은 비고의 '신규' 표기로 신규 여부를 가린다 */
+      if(!hasO && !hasC && r.dAEff && /신규|추가/.test(String(r.note||"") + String(r.basis||"")))
+        k = "new";
       r.kind = k;
     });
     const sum = f => rows.reduce((a,r)=> a + (r[f] || 0), 0);
     const cs = model.compareSum;
-    const oT = cs && cs.oA != null ? cs.oA : sum("oA");
-    const cT = cs && cs.cA != null ? cs.cA : sum("cA");
-    const counts = {};
-    Object.keys(KIND_LABEL).forEach(k => counts[k] = rows.filter(r => r.kind === k).length);
-    return {
-      has:true, mode:"compare", rows, counts,
-      oTotal:oT, cTotal:cT, diff:cT - oT, rate: oT ? (cT - oT) / oT * 100 : null,
-      newAmt: rows.filter(r => r.kind === "new").reduce((a,r)=> a + (r.cA || 0), 0),
-      incAmt: rows.filter(r => r.kind === "inc").reduce((a,r)=> a + Math.max(0, r.dACalc || 0), 0),
-      decAmt: rows.filter(r => r.kind === "dec" || r.kind === "del").reduce((a,r)=> a + Math.min(0, r.dACalc || 0), 0)
-    };
+    /* 당초·변경 금액란이 아예 없는 양식에서는 총액을 0 으로 깔지 않고 '미상'으로 둔다.
+       (0 으로 깔면 증감 총액이 0 이 되어 증감액 전체가 보고서에서 사라진다) */
+    const hasOA = (cs && cs.oA != null) || rows.some(r => r.oA != null);
+    const hasCA = (cs && cs.cA != null) || rows.some(r => r.cA != null);
+    const oT = hasOA ? (cs && cs.oA != null ? cs.oA : sum("oA")) : null;
+    const cT = hasCA ? (cs && cs.cA != null ? cs.cA : sum("cA")) : null;
+    const effSum = rows.reduce((a,r)=> a + effOf(r), 0);
+    const dT = (oT != null && cT != null) ? cT - oT : effSum;
+    const declSum = rows.some(r => r.dA != null) ? sum("dA") : null;
+    return pack("compare", rows, {
+      oTotal:oT, cTotal:cT, diff:dT,
+      rate: (oT ? dT / oT * 100 : null),
+      declSum,
+      /* 항목별 증감 합계와 당초·변경 총액 차이가 어긋나면 누락·중복이 있다는 뜻 */
+      recoGap: (oT != null && cT != null) ? (cT - oT) - effSum : null,
+      declGap: declSum == null ? null : declSum - effSum,
+      vertical: rows.some(r => r.vertical)
+    });
   }
 
-  /* ② 붉은색 표기만 있을 때 — 변경된 항목은 알 수 있으나 기존 금액은 없다 */
+  /* ② 붉은색 표기만 있을 때 — 변경된 항목은 알 수 있으나 당초 금액이 없다 */
   const marked = model.boq.filter(r => r.redAny);
   if(marked.length){
     const rows = marked.map(r => {
@@ -144,24 +184,39 @@ function analyzeChange(model){
       if(red.name || red.spec) k = "new";
       else if(red.qty) k = "qtyx";
       else if(red.totP || red.matP || red.labP || red.expP) k = "upx";
-      const amt = r.totA != null ? r.totA : ((r.matA||0)+(r.labA||0)+(r.expA||0));
+      const amt = amtOf(r);
       return Object.assign({}, r, {
         kind:k, oQty:null, oP:null, oA:null,
         cQty:r.qty, cP:r.totP, cA:amt, dQty:null, dA:null,
-        dQtyCalc:null, dACalc:null, redKind:true
+        dQtyCalc:null, dACalc:null,
+        /* 신규 표기 항목은 전액이 증액이므로 그대로 반영하고, 나머지는 산출 불가로 남긴다 */
+        dAEff: k === "new" ? amt : 0,
+        dAFrom: k === "new" ? "amount" : "none",
+        redKind:true
       });
     });
-    const counts = {};
-    Object.keys(KIND_LABEL).forEach(k => counts[k] = rows.filter(r => r.kind === k).length);
     const cT = rows.reduce((a,r)=> a + (r.cA||0), 0);
-    return {
-      has:true, mode:"red", rows, counts,
-      oTotal:null, cTotal:cT, diff:null, rate:null,
-      newAmt: rows.filter(r => r.kind === "new").reduce((a,r)=> a + (r.cA||0), 0),
-      incAmt:0, decAmt:0
-    };
+    return pack("red", rows, { oTotal:null, cTotal:cT, diff:null, rate:null,
+                               declSum:null, recoGap:null, declGap:null, vertical:false });
   }
-  return { has:false, mode:"none", rows:[], counts:{}, oTotal:null, cTotal:null, diff:null, rate:null, newAmt:0, incAmt:0, decAmt:0 };
+
+  /* ③ 대비자료도 붉은색 표기도 없을 때 — 그래도 변경내역서에 적힌 항목은 전부 싣는다.
+     근거가 없다는 사실은 R20 지적으로 남기고 금액 자체를 누락시키지는 않는다. */
+  if(model.boq.length){
+    const rows = model.boq.filter(r => !r.isSum).map(r => Object.assign({}, r, {
+      kind:"listed", oQty:null, oP:null, oA:null,
+      cQty:r.qty, cP:r.totP, cA:amtOf(r), dQty:null, dA:null,
+      dQtyCalc:null, dACalc:null, dAEff:0, dAFrom:"none", basisWeak:true
+    }));
+    const cT = rows.reduce((a,r)=> a + (r.cA||0), 0);
+    return pack("boqonly", rows, { oTotal:null, cTotal:cT, diff:null, rate:null,
+                                   declSum:null, recoGap:null, declGap:null, vertical:false });
+  }
+
+  return { has:false, mode:"none", rows:[], counts:{}, oTotal:null, cTotal:null,
+           diff:null, rate:null, newAmt:0, incAmt:0, decAmt:0, effSum:0,
+           incCount:0, decCount:0, unresolved:[], declaredOnly:[],
+           declSum:null, recoGap:null, declGap:null, vertical:false };
 }
 
 function runReview(files, cfg){
@@ -316,20 +371,30 @@ function runReview(files, cfg){
     }
   });
 
-  /* ── R05 내역서 ↔ 일위대가 단가 ── */
+  /* ── R05 내역서 ↔ 일위대가 단가 ──
+     계약은 낙찰률이 이미 반영된 상태이므로 내역서 적용단가는 일위대가 산출단가
+     그대로일 수도 있고, 산출단가 × 낙찰률(= 계약단가)일 수도 있다.
+     둘 중 어느 쪽과도 맞지 않을 때만 지적한다. */
+  const awardFactor = (cfg.award > 0 && cfg.award < 1 && cfg.newrule !== "design")
+    ? (cfg.newrule === "nego" ? (1 + cfg.award) / 2 : cfg.award) : null;
   boqRows.forEach(r => {
     if(!r._ho || r.totP == null) return;
     const base = r._ho.calcTot;
     if(!base) return;
     const diff = r.totP - base;
+    const baseAw = awardFactor != null ? base * awardFactor : null;
+    const diffAw = baseAw != null ? r.totP - baseAw : null;
+    /* 계약단가(산출단가 × 적용계수)와 일치하면 적정 — 낙찰률 반영분은 지적 대상이 아니다 */
+    if(diffAw != null && Math.abs(diffAw) <= Math.max(tol, Math.abs(baseAw) * 0.005)) return;
     if(Math.abs(diff) > tol){
       add({
         rule:"R05", sev:"crit", cat:"단가",
         title:"내역서 적용단가가 일위대가 산출단가와 다릅니다",
         loc:`${r.src} · ${r.row}행 · ${r.name} ${r.spec?"("+r.spec+")":""}`,
-        detail:`내역서 ${fmt(r.totP)}원/${r.unit||"단위"}, ${r._ho.hoKey} 산출 ${fmt(base)}원 (차액 ${fmt(diff)}원)`,
+        detail:`내역서 ${fmt(r.totP)}원/${r.unit||"단위"}, ${r._ho.hoKey} 산출 ${fmt(base)}원 (차액 ${fmt(diff)}원)`
+          + (baseAw != null ? ` · 계약단가 기준(산출단가 × ${pct(awardFactor*100,2)}) ${fmt(Math.round(baseAw))}원과도 불일치 (차액 ${fmt(Math.round(diffAw))}원)` : ""),
         basis:`${r._ho.src} · ${r._ho.hoKey}`,
-        action:"일위대가 산출단가로 내역서를 수정하거나 차액의 근거 제시",
+        action:"일위대가 산출단가 또는 계약단가(산출단가 × 낙찰률)로 내역서를 수정하거나 차액의 근거 제시",
         impact: r.qty != null ? diff * r.qty : diff
       });
     }
@@ -490,7 +555,7 @@ function runReview(files, cfg){
   /* ── R10 낙찰률 (신규비목) ── */
   const linked = boqRows.filter(r => r._ho && r.totP != null && r._ho.calcTot);
   let target = linked;
-  if(chg.has){
+  if(chg.mode === "compare" || chg.mode === "red"){
     const newKeys = new Set(chg.rows.filter(r => r.kind === "new").map(r => norm(r.name) + "|" + norm(r.unit)));
     target = linked.filter(r => newKeys.has(norm(r.name) + "|" + norm(r.unit)));
   }
@@ -689,6 +754,41 @@ function runReview(files, cfg){
     }
   });
 
+  /* ── R16 전량 반영 대사 — 항목별 증감 합계가 총액 차이와 맞는지 ──
+     어긋나면 항목이 빠졌거나 중복 계상됐다는 뜻이므로 금액을 빼지 말고 지적으로 남긴다. */
+  if(chg.has){
+    if(chg.recoGap != null && Math.abs(chg.recoGap) > tol){
+      add({
+        rule:"R16", sev:"crit", cat:"증감",
+        title:"항목별 증감 합계가 총액 증감과 일치하지 않습니다",
+        loc:`대비표 ${chg.rows.length}개 항목`,
+        detail:`총액 기준 증감 ${fmt(Math.round((chg.cTotal||0)-(chg.oTotal||0)))}원, 항목별 증감 합계 ${fmt(Math.round(chg.effSum))}원 (차액 ${fmt(Math.round(chg.recoGap))}원) — 항목 누락 또는 중복 계상 여부 확인 필요`,
+        basis:"설계변경 증감 검산 (항목 합계 = 총액 증감)",
+        action:"누락·중복 항목을 찾아 대비표를 보완", impact: chg.recoGap
+      });
+    }
+    if(chg.unresolved && chg.unresolved.length){
+      add({
+        rule:"R16", sev:"warn", cat:"증감",
+        title:`증감액을 산출할 수 없는 항목이 ${chg.unresolved.length}건 있습니다`,
+        loc: chg.unresolved.slice(0,3).map(r => `${r.row}행 ${r.name}`).join(", ") + (chg.unresolved.length>3?" 외":""),
+        detail:"당초 금액·변경 금액·증감액이 모두 확인되지 않아 증감액을 0으로 두었습니다. 항목과 기재 금액은 보고서에 그대로 반영했습니다.",
+        basis:"설계변경은 당초 / 변경 / 증감을 대비하여 제출",
+        action:"해당 항목의 당초 금액 또는 증감액 근거 제출 요구", impact: 0
+      });
+    }
+    if(chg.declaredOnly && chg.declaredOnly.length){
+      add({
+        rule:"R16", sev:"minor", cat:"증감",
+        title:`당초·변경 대비 없이 증감액만 기재된 항목이 ${chg.declaredOnly.length}건 있습니다`,
+        loc: chg.declaredOnly.slice(0,3).map(r => `${r.row}행 ${r.name}`).join(", ") + (chg.declaredOnly.length>3?" 외":""),
+        detail:"기재된 증감액을 그대로 반영했으나 변경−기존으로 검산하지 못했습니다.",
+        basis:"설계변경 증감 검산",
+        action:"당초 계약내역 대비표를 함께 제출하도록 요구", impact: 0
+      });
+    }
+  }
+
   /* ── R17 신규비목 산출근거 ── */
   chg.rows.filter(r => r.kind === "new" && !isRateItem(r.name)).forEach(r => {
     if(r._ho) return;
@@ -807,12 +907,14 @@ function runReview(files, cfg){
       basis:"설계변경은 당초 / 변경 / 증감을 대비하여 제출",
       action:"당초 계약내역과 변경내역을 대비한 3단 내역서(또는 당초 내역서) 제출 요구", impact: 0
     });
-  }else if(chg.mode === "none"){
+  }else if(chg.mode === "none" || chg.mode === "boqonly"){
     add({
       rule:"R20", sev:"warn", cat:"증감",
       title:"기존 금액과 변경 금액의 구분이 없습니다",
       loc:"접수자료",
-      detail:"당초·변경·증감 대비자료가 없고 변경분 표기(붉은색)도 확인되지 않아 증감 분석을 생략했습니다.",
+      detail: chg.mode === "boqonly"
+        ? `당초·변경·증감 대비자료가 없어 변경내역서에 기재된 ${chg.rows.length}개 항목을 금액 그대로 반영했습니다. 증감액은 산출하지 못했습니다.`
+        : "당초·변경·증감 대비자료가 없고 변경분 표기(붉은색)도 확인되지 않아 증감 분석을 생략했습니다.",
       basis:"설계변경 정산 자료 요건",
       action:"당초 / 변경 / 증감 3단 구성의 대비표 제출 요구", impact: 0
     });

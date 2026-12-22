@@ -286,7 +286,8 @@ function chgTableHTML(R, cls){
   if(!chg.has) return `<div class="empty">기존·변경 대비자료가 없어 증감 분석을 생략했습니다.</div>`;
   const red = chg.mode === "red";
   const rows = chg.rows.map(r => {
-    const d = r.dA != null ? r.dA : r.dACalc;
+    const d = (r.dAFrom && r.dAFrom !== "none") ? r.dAEff
+            : (r.dA != null ? r.dA : r.dACalc);
     return `<tr>
       <td class="c">${r.row}</td>
       <td>${esc(r.name)}${r.spec?`<br><span class="muted tiny">${esc(r.spec)}</span>`:""}</td>
@@ -309,9 +310,13 @@ function chgTableHTML(R, cls){
     </tr></thead>
     <tbody>${rows}
     <tr class="sum"><td colspan="4" class="c"><b>합  계</b></td>
-      <td class="n">-</td><td class="n"><b>${red?"-":fmt(R.chg.oTotal)}</b></td>
+      <td class="n">-</td><td class="n"><b>${fmt(R.chg.oTotal)}</b></td>
       <td class="n">-</td><td class="n"><b>${fmt(R.chg.cTotal)}</b></td>
-      <td class="n">-</td><td class="${ddCls(R.chg.diff)}"><b>${red?"-":dd(R.chg.diff)}</b></td></tr>
+      <td class="n">-</td><td class="${ddCls(R.chg.diff)}"><b>${dd(R.chg.diff)}</b></td></tr>
+    <tr><td colspan="4" class="c">증액 계 (${R.chg.incCount||0}항목)</td>
+      <td class="n" colspan="5">-</td><td class="up">${R.chg.incAmt?dd(R.chg.incAmt):"-"}</td></tr>
+    <tr><td colspan="4" class="c">감액 계 (${R.chg.decCount||0}항목)</td>
+      <td class="n" colspan="5">-</td><td class="dn">${R.chg.decAmt?dd(R.chg.decAmt):"-"}</td></tr>
     </tbody></table>`;
 }
 function newItemTable(R){
@@ -377,7 +382,7 @@ function renderReview(){
 
     <div class="card" style="margin-bottom:16px">
       <div class="card-h"><h2>항목별 증감 대비</h2>
-        <span class="sub">${chg.has ? (chg.mode==="red" ? "붉은색 표기 기준 · 변경 항목만" : "당초 계약내역 대비") : "대비자료 없음"}</span></div>
+        <span class="sub">${chg.has ? (chg.mode==="red" ? "붉은색 표기 기준 · 변경 항목만" : chg.mode==="boqonly" ? "대비자료 없음 · 변경내역서 기재분 전량 반영" : (chg.vertical ? "당초 계약내역 대비 (세로형 양식)" : "당초 계약내역 대비")) : "대비자료 없음"}</span></div>
       <div class="card-b"><div class="tblwrap">${chgTableHTML(R)}</div></div>
     </div>
 
@@ -641,7 +646,7 @@ function reportGov(R){
   <div class="att-page">
     <h3>붙임 2. 설계변경 증감 대비표</h3>
     ${chgTableHTML(R, "")}
-    <p style="font-size:10.5px;color:#555;margin-top:5px">※ 구분 : 신규(기존 없음) / 증가·감소(수량 변동) / 삭제(변경 없음) / 단가변경(수량 동일·단가 변동) / 수량·금액변경(붉은색 표기 기준)</p>
+    <p style="font-size:10.5px;color:#555;margin-top:5px">※ 구분 : 신규(기존 없음) / 증가·감소(수량 변동) / 삭제(변경 없음) / 단가변경(수량 동일·단가 변동) / 수량·금액변경(붉은색 표기 기준) / 근거미상(대비자료 없이 변경내역서에만 기재)<br>※ 변경내역서에 기재된 항목은 증감 근거가 부족하더라도 제외하지 않고 증액·감액을 그대로 반영했으며, 근거 부족분은 지적사항에 별도 표기했습니다.</p>
   </div>
 
   <div class="att-page">

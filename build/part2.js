@@ -372,6 +372,105 @@ function rebuildRecords(sh){
   sh.records = out;
 }
 
+/* ───────── 세로형(행 방향) 당초 · 변경 · 증감 양식 ─────────
+   가로형은 머리글이 "당초금액 | 변경금액 | 증감금액" 처럼 열로 나뉘지만,
+   실무 양식 중에는 한 품목이 여러 행으로 쪼개져 "당초 / 변경 / 증감" 이
+   행 레이블(구분 열 또는 품명 열)로 들어오는 세로형이 섞여 있다.
+   세로형은 열 매핑만으로는 증감이 전혀 잡히지 않으므로, 단계 레이블이
+   모여 있는 열을 찾아 한 품목을 한 행으로 합친다. */
+const STAGE_O_RE = /^(당초|당초설계|당초분|기존|기존분|설계|설계분|계약|현계약|기계약|변경전|전)$/;
+const STAGE_C_RE = /^(변경|변경후|변경분|설계변경|실정|금회|정산|후)$/;
+const STAGE_D_RE = /^(증감|증·감|증감액|증감분|증감계|가감|차액|과부족|증감량)$/;
+function stageOf(v){
+  const t = String(v == null ? "" : v).replace(/[\s()[\]]/g, "");
+  if(!t) return null;
+  if(STAGE_D_RE.test(t)) return "d";
+  if(STAGE_O_RE.test(t)) return "o";
+  if(STAGE_C_RE.test(t)) return "c";
+  return null;
+}
+/* 단계 레이블이 모여 있는 열을 찾는다 (없으면 -1).
+   비고란에 "감액" 같은 말이 적힌 경우를 단계열로 오인하지 않도록
+   그 열에 값이 있는 칸의 과반이 단계 레이블일 때만 인정한다. */
+function findStageCol(sh){
+  const width = sh.raw.reduce((w, r) => Math.max(w, (r || []).length), 0);
+  let best = -1, bestHit = 0;
+  for(let j = 0; j < width; j++){
+    let hit = 0, filled = 0;
+    for(let i = sh.dataStart; i < sh.raw.length; i++){
+      const v = (sh.raw[i] || [])[j];
+      if(v == null || String(v).trim() === "") continue;
+      filled++;
+      if(stageOf(v)) hit++;
+    }
+    if(hit >= 2 && hit >= filled * 0.6 && hit > bestHit){ best = j; bestHit = hit; }
+  }
+  return best;
+}
+/* 세로형이면 품목당 1건으로 합친 레코드 배열을, 아니면 null 을 돌려준다. */
+function pivotStageRows(sh){
+  const m = sh.map || {};
+  /* 이미 가로형으로 잡혔으면 그대로 둔다 */
+  if(["oQty","oP","oA","cQty","cP","cA"].some(k => m[k] != null)) return null;
+  const col = findStageCol(sh);
+  if(col < 0) return null;
+  const stageIsName = (m.name != null && m.name === col);
+  const groups = [];
+  let cur = null;
+  sh.records.forEach(rec => {
+    const st = stageOf((rec.ref || [])[col]);
+    const hasName = !!rec.name && !(stageIsName && st);
+    if(hasName || !cur){
+      cur = { row: rec.row, name: hasName ? rec.name : "", spec:"", unit:"", ho:"",
+              note:"", basis:"", isSum: hasName ? rec.isSum : false,
+              red:{}, redAny:false, stages:{} };
+      groups.push(cur);
+    }
+    /* 품목 머리행과 단계행에 흩어진 규격·단위·호표를 모은다 */
+    if(!cur.spec  && rec.spec)  cur.spec  = rec.spec;
+    if(!cur.unit  && rec.unit)  cur.unit  = rec.unit;
+    if(!cur.ho    && rec.ho)    cur.ho    = rec.ho;
+    if(!cur.note  && rec.note)  cur.note  = rec.note;
+    if(!cur.basis && rec.basis) cur.basis = rec.basis;
+    if(st){
+      cur.stages[st] = rec;
+      if(rec.redAny){ cur.redAny = true; Object.assign(cur.red, rec.red); }
+    }
+  });
+  const amtOf = r => {
+    if(r == null) return null;
+    if(r.totA != null) return r.totA;
+    const s = (r.matA||0) + (r.labA||0) + (r.expA||0);
+    return s || null;
+  };
+  const out = [];
+  groups.forEach(gp => {
+    if(!Object.keys(gp.stages).length) return;
+    const o = gp.stages.o || null, c = gp.stages.c || null, d = gp.stages.d || null;
+    const base = c || o || d;
+    const rec = {
+      row: gp.row, name: gp.name, spec: gp.spec, unit: gp.unit, ho: gp.ho,
+      note: gp.note, basis: gp.basis, isSum: gp.isSum,
+      qty:  base ? base.qty  : null,
+      totP: base ? base.totP : null,
+      totA: amtOf(base),
+      matP: base ? base.matP : null, matA: base ? base.matA : null,
+      labP: base ? base.labP : null, labA: base ? base.labA : null,
+      expP: base ? base.expP : null, expA: base ? base.expA : null,
+      applied: base ? base.applied : null,
+      oQty: o ? o.qty : null, oP: o ? o.totP : null, oA: amtOf(o),
+      cQty: c ? c.qty : null, cP: c ? c.totP : null, cA: amtOf(c),
+      dQty: d ? d.qty : null, dA: amtOf(d),
+      quotes: [], red: gp.red, redAny: gp.redAny,
+      vertical: true, stageRows: Object.keys(gp.stages).join("")
+    };
+    rec.isCompare = ["oQty","oP","oA","cQty","cP","cA","dQty","dA"].some(k => rec[k] != null);
+    if(!rec.name && !rec.isCompare) return;
+    out.push(rec);
+  });
+  return out.length ? out : null;
+}
+
 /* 엑셀에서 붉은 글씨(또는 붉은 채움)로 표기된 셀을 찾는다 — 실무에서 변경분 표기 관행 */
 function isRedColor(c){
   if(!c) return false;
@@ -519,7 +618,21 @@ function buildModel(files){
           if(cv.rows.length) model.cover = cv;
           return;
         }
-        sh.records.forEach(r => {
+        /* 세로형(당초·변경·증감이 행으로 내려오는) 양식이면 품목당 한 행으로 합친다 */
+        const pivoted = pivotStageRows(sh);
+        const recs = pivoted || sh.records;
+        if(pivoted) model.warns.push(f.fname + " / " + sh.name + " : 세로형 당초·변경·증감 양식으로 인식했습니다 (" + pivoted.length + "항목)");
+        let carryName = "";
+        recs.forEach(r0 => {
+          if(r0.name) carryName = String(r0.name).trim();
+          /* 품명 칸이 비어도 수량·금액이 있으면 직전 품명을 승계해 반드시 보존한다.
+             (병합셀·계속행 때문에 품명이 비는 일이 잦고, 그대로 버리면 증감액이 누락된다) */
+          const hasVal = ["qty","totP","totA","matA","labA","expA",
+                          "oQty","oP","oA","cQty","cP","cA","dQty","dA"]
+                         .some(k => r0[k] != null && r0[k] !== 0);
+          if(!r0.name && !hasVal) return;
+          const r = Object.assign({}, r0);
+          if(!r.name){ r.name = carryName; r.nameCarried = true; }
           if(!r.name) return;
           const tag = { src: f.fname + " / " + sh.name, sheet: sh.name };
           if(r.isCompare){
