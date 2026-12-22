@@ -1150,6 +1150,58 @@ function pivotStageRows(sh){
   return out.length ? out : null;
 }
 
+/* ───────── 내역서가 '당초 / 변경' 두 줄 세트로 쌓인 양식 ─────────
+   품목마다 당초 물량·금액 줄과 변경 물량·금액 줄이 짝으로 내려오고
+   변경 줄을 붉은 글씨로 쓰는 양식. '당초 / 변경' 글자가 없어서
+   pivotStageRows 로는 잡히지 않으므로 색과 품목 중복으로 짝을 찾는다. */
+function pivotRedPairs(sh){
+  const m = sh.map || {};
+  if(["oQty","oP","oA","cQty","cP","cA"].some(k => m[k] != null)) return null;
+  if(findStageCol(sh) >= 0) return null;   /* 레이블형은 pivotStageRows 가 맡는다 */
+  /* 병합셀 때문에 비는 품명·규격을 먼저 승계시켜 짝을 찾을 수 있게 한다 */
+  let cn = "", cs = "", cu = "";
+  const recs = sh.records.filter(r => !r.isSum).map(r => {
+    if(r.name){ cn = r.name; cs = r.spec; cu = r.unit; return r; }
+    return Object.assign({}, r, { name: cn, spec: r.spec || cs, unit: r.unit || cu, nameCarried: true });
+  }).filter(r => r.name);
+  const reds = recs.filter(r => r.redAny).length;
+  if(!reds || reds === recs.length) return null;  /* 전부 빨강이거나 전부 검정이면 짝이 아니다 */
+  const idOf = r => norm(r.name) + "|" + norm(r.spec) + "|" + norm(r.unit);
+  let pairs = 0;
+  for(let i = 0; i + 1 < recs.length; i++)
+    if(!recs[i].redAny && recs[i+1].redAny && idOf(recs[i]) === idOf(recs[i+1])) pairs++;
+  if(pairs < 2) return null;   /* 셀 단위 붉은 표기와 구분하기 위한 최소 조건 */
+
+  const amtOf = r => {
+    if(r == null) return null;
+    if(r.totA != null) return r.totA;
+    const s = (r.totP != null && r.qty != null) ? r.totP * r.qty
+            : ((r.matA||0) + (r.labA||0) + (r.expA||0));
+    return s || null;
+  };
+  /* o = 당초줄, c = 변경줄. 한쪽만 있으면 신규(당초 없음) 또는 변동없음 */
+  const mk = (o, c) => {
+    const base = c || o;
+    const rec = Object.assign({}, base, {
+      oQty: o ? o.qty  : null, oP: o ? o.totP : null, oA: o ? amtOf(o) : null,
+      cQty: c ? c.qty  : (o ? o.qty  : null),
+      cP:   c ? c.totP : (o ? o.totP : null),
+      cA:   c ? amtOf(c) : (o ? amtOf(o) : null),
+      dQty: null, dA: null, red: {}, redAny: false, stackedPair: true
+    });
+    rec.isCompare = true;
+    return rec;
+  };
+  const out = [];
+  for(let i = 0; i < recs.length; i++){
+    const a = recs[i], b = recs[i+1];
+    if(!a.redAny && b && b.redAny && idOf(a) === idOf(b)){ out.push(mk(a, b)); i++; }
+    else if(a.redAny) out.push(mk(null, a));   /* 변경줄만 — 신규 비목 */
+    else out.push(mk(a, null));                /* 당초줄만 — 변동 없음 */
+  }
+  return out.length ? out : null;
+}
+
 /* 엑셀에서 붉은 글씨(또는 붉은 채움)로 표기된 셀을 찾는다 — 실무에서 변경분 표기 관행 */
 function isRedColor(c){
   if(!c) return false;
@@ -1222,7 +1274,9 @@ function topKey(n){
   if(/공급가액|총원가/.test(n)) return "supply";
   if(/이윤/.test(n)) return "profit";
   if(/일반관리비/.test(n)) return "admin";
-  if(/순공사원가|순공사비/.test(n)) return "net";
+  if(/순공사원가/.test(n)) return "net";
+  /* 순공사비는 양식에 따라 직접공사비를 뜻하기도 하므로 순공사원가와 따로 둔다 */
+  if(/순공사비/.test(n)) return "netAlt";
   return null;
 }
 function subKey(lab, carried){
@@ -1241,19 +1295,78 @@ function subKey(lab, carried){
     if(/^노무비$/.test(carried)) return "lab";
     if(/^경비$/.test(carried)) return "exp";
   }
-  const ri = STD.rates.find(x => lab.includes(norm(x.name)));
+  /* 제비율 항목명 대조 — '건강보험료'처럼 줄여 쓴 양식도 '국민건강보험료'에 맞춘다 */
+  const ri = STD.rates.find(x => {
+    const rn = norm(x.name);
+    if(!rn || lab.length < 3) return false;
+    return lab.includes(rn) || rn.includes(lab);
+  });
   if(ri) return "rate:" + ri.key;
   return null;
 }
 function coverKey(name, basis, carried){
-  const n = norm(name);
-  const byTop = topKey(n);
+  const n0 = norm(name);
+  /* "1. 순공사비", "5. 간접노무비" 처럼 비목에 번호가 붙는 양식을 위해 앞 번호를 뗀다 */
+  const n = n0.replace(/^\d+/, "");
+  const byTop = topKey(n) || topKey(n0);
   if(byTop) return byTop;
   const lab = norm(String(basis || "").split("(")[0]);
-  return subKey(lab, norm(carried || name));
+  return subKey(lab, norm(carried || name))
+      /* 산출기초가 아니라 구분(비목) 열에 항목명이 들어오는 양식 */
+      || subKey(n, n)
+      || subKey("", n);
+}
+/* ───────── 갑지가 '당초 / 변경' 두 줄 세트로 쌓인 세로형일 때 ─────────
+   한 비목이 두 줄로 내려오고 아랫줄(변경)을 붉은 글씨로 쓰는 양식이 많다.
+   금액 열이 하나뿐이라 그대로 두면 당초와 변경이 구분되지 않고 같은 값이
+   변경금액으로 들어가므로, 두 줄을 한 줄로 합쳐 당초 / 변경으로 나눈다. */
+function stackCoverRows(raw){
+  /* 당초·변경 열이 따로 있는 가로형이면 손대지 않는다 */
+  if(raw.some(r => r.hasSplit)) return { rows: raw, stacked: false };
+  const keyed = raw.filter(r => r.key);
+  if(!keyed.length) return { rows: raw, stacked: false };
+  const byKey = {};
+  keyed.forEach(r => (byKey[r.key] = byKey[r.key] || []).push(r));
+  const reds = keyed.filter(r => r.red).length;
+  /* ① 변경줄이 붉은 글씨로 표기된 경우 ② 같은 비목이 두 번 나오는 경우 */
+  const useRed  = reds > 0 && reds < keyed.length;
+  const dupKeys = Object.keys(byKey).filter(k => byKey[k].length === 2);
+  const usePair = !useRed && dupKeys.length >= 2;
+  if(!useRed && !usePair) return { rows: raw, stacked: false };
+
+  const out = [], done = {};
+  raw.forEach(r => {
+    if(!r.key){ out.push(r); return; }
+    if(done[r.key]) return;
+    done[r.key] = true;
+    const grp = byKey[r.key];
+    let before = null, after = null;
+    if(useRed){
+      before = grp.find(x => !x.red) || null;
+      after  = grp.find(x =>  x.red) || null;
+      /* 색이 없는 짝이면 순서대로 앞줄 당초, 뒷줄 변경 */
+      if(!after && grp.length > 1){ before = grp[0]; after = grp[1]; }
+    }else{
+      before = grp[0] || null;
+      after  = grp.length > 1 ? grp[1] : null;
+    }
+    const pickV = x => x == null ? null : (x.o != null ? x.o : x.c);
+    /* 당초줄만 있으면 변경 없음(금액 유지), 변경줄만 있으면 당초 0 (신규 비목) */
+    const oV = before ? pickV(before) : (after ? 0 : null);
+    const cV = after  ? pickV(after)  : (before ? pickV(before) : null);
+    const base = after || before;
+    out.push({
+      row: (before || after).row, name: base.name, group: base.group,
+      basis: (after && after.basis) || (before && before.basis) || "",
+      o: oV, c: cV,
+      d: (oV != null && cV != null) ? cV - oV : null,
+      key: r.key, red: !!after, stackedPair: true
+    });
+  });
+  return { rows: out, stacked: true };
 }
 function buildCover(sh, src){
-  const rows = [];
+  const raw = [];
   let carry = "";
   sh.records.forEach(r => {
     const nm = String(r.name || "").trim();
@@ -1261,18 +1374,22 @@ function buildCover(sh, src){
     const basis = String(r.basis || r.note || "").trim();
     const o = r.oA, c = (r.cA != null ? r.cA : r.totA), d = r.dA;
     if(o == null && c == null && d == null) return;
-    rows.push({ row:r.row, name: nm || carry, group: carry, basis,
-                o: o == null ? null : o, c: c == null ? null : c, d: d == null ? null : d,
-                key: coverKey(nm, basis, carry) });
+    raw.push({ row:r.row, name: nm || carry, group: carry, basis,
+               o: o == null ? null : o, c: c == null ? null : c, d: d == null ? null : d,
+               key: coverKey(nm, basis, carry),
+               red: !!r.redAny, hasSplit: (r.oA != null || r.cA != null || r.dA != null) });
   });
+  const st = stackCoverRows(raw);
+  const rows = st.rows;
   const pick = (k, f) => { const x = rows.find(r => r.key === k); return x ? x[f] : null; };
   const vals = f => {
     const v = {};
-    ["matD","matI","mat","labD","labI","lab","expD","exp","net","admin","profit","supply","vat","total"]
+    ["matD","matI","mat","labD","labI","lab","expD","exp","net","netAlt","admin","profit","supply","vat","total"]
       .forEach(k => v[k] = pick(k, f));
     if(v.mat == null) v.mat = v.matD;
     if(v.lab == null && (v.labD != null || v.labI != null)) v.lab = (v.labD||0) + (v.labI||0);
     if(v.exp == null) v.exp = v.expD;
+    if(v.net == null) v.net = v.netAlt;
     v.direct = (v.mat||0) + (v.labD != null ? v.labD : (v.lab||0)) + (v.expD != null ? v.expD : (v.exp||0));
     if(v.net == null && v.mat != null) v.net = (v.mat||0) + (v.lab||0) + (v.exp||0);
     if(v.supply == null && v.net != null) v.supply = (v.net||0) + (v.admin||0) + (v.profit||0);
@@ -1280,7 +1397,7 @@ function buildCover(sh, src){
     return v;
   };
   return { src, rows, o: vals("o"), c: vals("c"), d: vals("d"),
-           hasO: rows.some(r => r.o != null) };
+           hasO: rows.some(r => r.o != null), stacked: st.stacked };
 }
 
 /* ───────── 4. 구조화 ─────────
@@ -1298,9 +1415,12 @@ function buildModel(files){
           return;
         }
         /* 세로형(당초·변경·증감이 행으로 내려오는) 양식이면 품목당 한 행으로 합친다 */
-        const pivoted = pivotStageRows(sh);
+        const pvStage = pivotStageRows(sh);
+        const pvPair  = pvStage ? null : pivotRedPairs(sh);
+        const pivoted = pvStage || pvPair;
         const recs = pivoted || sh.records;
-        if(pivoted) model.warns.push(f.fname + " / " + sh.name + " : 세로형 당초·변경·증감 양식으로 인식했습니다 (" + pivoted.length + "항목)");
+        if(pvStage) model.warns.push(f.fname + " / " + sh.name + " : 세로형 당초·변경·증감 양식으로 인식했습니다 (" + pvStage.length + "항목)");
+        if(pvPair)  model.warns.push(f.fname + " / " + sh.name + " : 당초·변경 두 줄 세트(변경분 붉은 글씨) 양식으로 인식했습니다 (" + pvPair.length + "항목)");
         let carryName = "";
         recs.forEach(r0 => {
           if(r0.name) carryName = String(r0.name).trim();
