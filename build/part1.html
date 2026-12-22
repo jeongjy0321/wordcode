@@ -348,16 +348,24 @@ table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td
   background:var(--surface-2);border:1px solid var(--line);border-radius:3px;padding:0 4px;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
 }
-.rulegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+/* 검토 항목별 결과 — 한 줄에 최대한 많이 들어가도록 촘촘하게 깐다.
+   긴 설명은 툴팁으로 내리고 카드에는 항목명과 결과만 남긴다. */
+.rulegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:6px}
 .ruleitem{
-  display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line);
-  border-radius:6px;background:var(--surface);font-size:12.5px;
+  display:flex;gap:7px;align-items:flex-start;padding:6px 9px;
+  border:1px solid var(--line);border-left:3px solid var(--ok);
+  border-radius:5px;background:var(--surface);font-size:12px;line-height:1.35;
 }
-.ruleitem .dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;background:var(--ok)}
+.ruleitem.hit{border-left-color:var(--crit);background:var(--crit-soft)}
+.ruleitem.skip{border-left-color:var(--line-strong);background:var(--surface-2)}
+.ruleitem .dot{width:7px;height:7px;border-radius:50%;flex:none;margin-top:5px;background:var(--ok)}
 .ruleitem.hit .dot{background:var(--crit)}
 .ruleitem.skip .dot{background:var(--line-strong)}
-.ruleitem .rn{font-weight:500}
-.ruleitem .rd{font-size:11px;color:var(--muted)}
+.ruleitem .rbody{min-width:0;flex:1 1 auto}
+.ruleitem .rn{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ruleitem .rd{display:block;font-size:10.5px;color:var(--muted);margin-top:1px}
+.ruleitem.hit .rd{color:var(--crit);font-weight:600}
+@media (max-width:620px){.rulegrid{grid-template-columns:repeat(auto-fill,minmax(144px,1fr))}}
 
 /* 검토자 기입 */
 .entry{

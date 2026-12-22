@@ -4,7 +4,7 @@
 
 const el = id => document.getElementById(id);
 const state = {
-  files: [], result: null, sheetSel: 0, filter: "all", stdTab: "pumsem", demo: false,
+  files: [], result: null, sheetSel: 0, filter: "all", stdTab: "pumsem", demo: false, chgOpen: false,
   doc: { opinion:"", actions:"", notes:{} }
 };
 
@@ -283,7 +283,17 @@ function coverTableHTML(R){
     <thead><tr><th>비목</th><th>산출기초</th><th class="base">기준금액 (당초)</th><th class="chg">변경금액</th><th class="n">증감</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
+/* 신규 비목인지 기존(계약) 비목인지 — 당초 물량·금액이 있으면 기존 */
+const ORIG_PILL = { "신규":"new", "기존":"flat", "미상":"warn" };
+function origOf(r){
+  if(r.kind === "new") return "신규";
+  if(r.kind === "listed") return "미상";
+  if((r.oQty != null && r.oQty !== 0) || (r.oA != null && r.oA !== 0)) return "기존";
+  if(r.redKind) return "기존";   /* 붉은색 표기분은 기존 내역의 변경분 */
+  return "미상";
+}
 /* 항목별 증감 대비표 */
+
 function chgTableHTML(R, cls){
   const chg = R.chg;
   if(!chg.has) return `<div class="empty">기존·변경 대비자료가 없어 증감 분석을 생략했습니다.</div>`;
@@ -295,6 +305,7 @@ function chgTableHTML(R, cls){
       <td class="c">${r.row}</td>
       <td>${esc(r.name)}${r.spec?`<br><span class="muted tiny">${esc(r.spec)}</span>`:""}</td>
       <td class="c">${esc(r.unit||"")}</td>
+      <td class="c"><span class="pill ${ORIG_PILL[origOf(r)]}">${origOf(r)}</span></td>
       <td class="c"><span class="pill ${KIND_PILL[r.kind]}">${KIND_LABEL[r.kind]}</span></td>
       <td class="base">${r.oQty==null?"-":fmt3(r.oQty)}</td>
       <td class="base">${r.oA==null?"-":fmt(r.oA)}</td>
@@ -306,19 +317,19 @@ function chgTableHTML(R, cls){
   }).join("");
   return `<table class="${cls==null?"data":cls}">
     <thead><tr>
-      <th>행</th><th>품명 · 규격</th><th>단위</th><th>구분</th>
+      <th>행</th><th>품명 · 규격</th><th>단위</th><th>품목</th><th>증감 구분</th>
       <th class="base">기준수량</th><th class="base">기준금액 (당초)</th>
       <th class="chg">변경수량</th><th class="chg">변경금액</th>
       <th class="n">증감수량</th><th class="n">증감금액</th>
     </tr></thead>
     <tbody>${rows}
-    <tr class="sum"><td colspan="4" class="c"><b>합  계</b></td>
+    <tr class="sum"><td colspan="5" class="c"><b>합  계</b></td>
       <td class="base">-</td><td class="base"><b>${fmt(R.chg.oTotal)}</b></td>
       <td class="chg">-</td><td class="chg"><b>${fmt(R.chg.cTotal)}</b></td>
       <td class="n">-</td><td class="${ddCls(R.chg.diff)}"><b>${dd(R.chg.diff)}</b></td></tr>
-    <tr class="sub"><td colspan="4" class="c">증액 계 (${R.chg.incCount||0}항목)</td>
+    <tr class="sub"><td colspan="5" class="c">증액 계 (${R.chg.incCount||0}항목)</td>
       <td class="n" colspan="5">-</td><td class="up">${R.chg.incAmt?dd(R.chg.incAmt):"-"}</td></tr>
-    <tr class="sub"><td colspan="4" class="c">감액 계 (${R.chg.decCount||0}항목)</td>
+    <tr class="sub"><td colspan="5" class="c">감액 계 (${R.chg.decCount||0}항목)</td>
       <td class="n" colspan="5">-</td><td class="dn">${R.chg.decAmt?dd(R.chg.decAmt):"-"}</td></tr>
     </tbody></table>`;
 }
@@ -385,17 +396,22 @@ function renderReview(){
 
     <div class="card" style="margin-bottom:16px">
       <div class="card-h"><h2>항목별 증감 대비</h2>
-        <span class="sub">${chg.has ? (chg.mode==="red" ? "붉은색 표기 기준 · 변경 항목만" : chg.mode==="boqonly" ? "대비자료 없음 · 변경내역서 기재분 전량 반영" : (chg.vertical ? "당초 계약내역 대비 (세로형 양식)" : "당초 계약내역 대비")) : "대비자료 없음"}</span></div>
-      <div class="card-b"><div class="tblwrap">${chgTableHTML(R)}</div></div>
+        <span class="sub">${chg.has ? (chg.mode==="red" ? "붉은색 표기 기준 · 변경 항목만" : chg.mode==="boqonly" ? "대비자료 없음 · 변경내역서 기재분 전량 반영" : (chg.vertical ? "당초 계약내역 대비 (세로형 양식)" : "당초 계약내역 대비")) : "대비자료 없음"}</span>
+        ${chg.has ? `<span class="sub">· 신규 ${chg.counts.new||0} / 기존 ${chg.rows.length - (chg.counts.new||0)} · 증액 ${esc(dd(chg.incAmt||0))} · 감액 ${esc(dd(chg.decAmt||0))}</span>` : ""}
+        <span class="spacer"></span>
+        ${chg.has ? `<button class="btn sm ghost" id="btnChgToggle" type="button" aria-expanded="${state.chgOpen}">${state.chgOpen ? "숨기기" : "펼치기 (" + chg.rows.length + "행)"}</button>` : ""}
+      </div>
+      <div class="card-b" id="chgBody"${state.chgOpen ? "" : " hidden"}><div class="tblwrap">${state.chgOpen ? chgTableHTML(R) : ""}</div></div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <div class="card-h"><h2>검토 항목별 결과</h2><span class="sub">20개 항목</span></div>
+      <div class="card-h"><h2>검토 항목별 결과</h2>
+        <span class="sub">전체 ${R.rules.length}개 · 지적 ${R.rules.filter(r=>r.status==="hit").length} · 이상없음 ${R.rules.filter(r=>r.status==="pass").length} · 해당없음 ${R.rules.filter(r=>r.status==="skip").length}</span></div>
       <div class="card-b"><div class="rulegrid">` +
-        R.rules.map(r => `<div class="ruleitem ${r.status}">
+        R.rules.map(r => `<div class="ruleitem ${r.status}" title="${esc(r.id + " " + r.name + " — " + r.desc)}">
             <span class="dot"></span>
-            <span><span class="rn">${r.id} ${esc(r.name)}</span>
-            <span class="rd">${r.status==="hit" ? `지적 ${r.count}건` : r.status==="skip" ? "해당 자료 없음" : "이상 없음"} · ${esc(r.desc)}</span></span>
+            <span class="rbody"><span class="rn">${r.id} ${esc(r.name)}</span>
+            <span class="rd">${r.status==="hit" ? `지적 ${r.count}건` : r.status==="skip" ? "해당 자료 없음" : "이상 없음"}</span></span>
           </div>`).join("") +
       `</div></div>
     </div>
@@ -431,6 +447,8 @@ function renderReview(){
       </div>
     </div>`;
 
+  const chgBtn = el("btnChgToggle");
+  if(chgBtn) chgBtn.addEventListener("click", () => { state.chgOpen = !state.chgOpen; renderReview(); });
   el("sevFilter").querySelectorAll(".fbtn").forEach(b => b.addEventListener("click", () => {
     state.filter = b.dataset.f;
     renderReview();
