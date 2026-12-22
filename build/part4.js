@@ -267,17 +267,20 @@ function coverTableHTML(R){
   if(!cov.has) return `<div class="empty">갑지(공사원가계산서)가 제출되지 않아 총공사금액을 확인할 수 없습니다.</div>`;
   const rows = cov.rows.map(r => {
     const d = r.d != null ? r.d : ((r.c||0) - (r.o||0));
-    const strong = ["net","supply","total","mat","lab","exp"].includes(r.key);
-    return `<tr class="${r.key==="total"?"sum":""}">
+    /* 재료비·노무비·경비는 큰주제, 순공사원가·공급가액·도급금액은 계 */
+    const grp = ["mat","lab","exp"].includes(r.key);
+    const sum = ["net","supply","total"].includes(r.key);
+    const strong = grp || sum;
+    return `<tr class="${sum?"sum":(grp?"grp":"")}">
       <td>${strong?"<b>":""}${esc(COVER_LABEL[r.key] || r.name)}${strong?"</b>":""}</td>
       <td class="muted">${esc(r.basis)}</td>
-      <td class="n">${r.o==null?"-":fmt(r.o)}</td>
-      <td class="n">${strong?"<b>":""}${r.c==null?"-":fmt(r.c)}${strong?"</b>":""}</td>
+      <td class="base">${r.o==null?"-":fmt(r.o)}</td>
+      <td class="chg">${strong?"<b>":""}${r.c==null?"-":fmt(r.c)}${strong?"</b>":""}</td>
       <td class="${ddCls(d)}">${dd(d)}</td>
     </tr>`;
   }).join("");
   return `<table class="data">
-    <thead><tr><th>비목</th><th>산출기초</th><th class="n">기존 금액</th><th class="n">변경 금액</th><th class="n">증감</th></tr></thead>
+    <thead><tr><th>비목</th><th>산출기초</th><th class="base">기준금액 (당초)</th><th class="chg">변경금액</th><th class="n">증감</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 /* 항목별 증감 대비표 */
@@ -293,10 +296,10 @@ function chgTableHTML(R, cls){
       <td>${esc(r.name)}${r.spec?`<br><span class="muted tiny">${esc(r.spec)}</span>`:""}</td>
       <td class="c">${esc(r.unit||"")}</td>
       <td class="c"><span class="pill ${KIND_PILL[r.kind]}">${KIND_LABEL[r.kind]}</span></td>
-      <td class="n">${r.oQty==null?"-":fmt3(r.oQty)}</td>
-      <td class="n">${r.oA==null?"-":fmt(r.oA)}</td>
-      <td class="n">${r.cQty==null?"-":fmt3(r.cQty)}</td>
-      <td class="n">${r.cA==null?"-":fmt(r.cA)}</td>
+      <td class="base">${r.oQty==null?"-":fmt3(r.oQty)}</td>
+      <td class="base">${r.oA==null?"-":fmt(r.oA)}</td>
+      <td class="chg">${r.cQty==null?"-":fmt3(r.cQty)}</td>
+      <td class="chg">${r.cA==null?"-":fmt(r.cA)}</td>
       <td class="n">${r.dQtyCalc==null?"-":(r.dQtyCalc>0?"+":"")+fmt3(r.dQtyCalc)}</td>
       <td class="${ddCls(d)}">${dd(d)}</td>
     </tr>`;
@@ -304,18 +307,18 @@ function chgTableHTML(R, cls){
   return `<table class="${cls==null?"data":cls}">
     <thead><tr>
       <th>행</th><th>품명 · 규격</th><th>단위</th><th>구분</th>
-      <th class="n">기존수량</th><th class="n">기존금액</th>
-      <th class="n">변경수량</th><th class="n">변경금액</th>
+      <th class="base">기준수량</th><th class="base">기준금액 (당초)</th>
+      <th class="chg">변경수량</th><th class="chg">변경금액</th>
       <th class="n">증감수량</th><th class="n">증감금액</th>
     </tr></thead>
     <tbody>${rows}
     <tr class="sum"><td colspan="4" class="c"><b>합  계</b></td>
-      <td class="n">-</td><td class="n"><b>${fmt(R.chg.oTotal)}</b></td>
-      <td class="n">-</td><td class="n"><b>${fmt(R.chg.cTotal)}</b></td>
+      <td class="base">-</td><td class="base"><b>${fmt(R.chg.oTotal)}</b></td>
+      <td class="chg">-</td><td class="chg"><b>${fmt(R.chg.cTotal)}</b></td>
       <td class="n">-</td><td class="${ddCls(R.chg.diff)}"><b>${dd(R.chg.diff)}</b></td></tr>
-    <tr><td colspan="4" class="c">증액 계 (${R.chg.incCount||0}항목)</td>
+    <tr class="sub"><td colspan="4" class="c">증액 계 (${R.chg.incCount||0}항목)</td>
       <td class="n" colspan="5">-</td><td class="up">${R.chg.incAmt?dd(R.chg.incAmt):"-"}</td></tr>
-    <tr><td colspan="4" class="c">감액 계 (${R.chg.decCount||0}항목)</td>
+    <tr class="sub"><td colspan="4" class="c">감액 계 (${R.chg.decCount||0}항목)</td>
       <td class="n" colspan="5">-</td><td class="dn">${R.chg.decAmt?dd(R.chg.decAmt):"-"}</td></tr>
     </tbody></table>`;
 }
@@ -364,8 +367,8 @@ function renderReview(){
     </div>
 
     <div class="tiles" style="margin-bottom:10px">
-      <div class="tile"><div class="lb">기존 금액 (당초 계약)</div><div class="vl">${a.o==null?"미제출":fmt(a.o)}</div><div class="sb">${esc(a.basis)}</div></div>
-      <div class="tile accentbar"><div class="lb">변경 금액 (신청)</div><div class="vl">${fmt(a.c)}</div><div class="sb">${esc(a.basis)}</div></div>
+      <div class="tile"><div class="lb">기준금액 (당초 계약)</div><div class="vl">${a.o==null?"미제출":fmt(a.o)}</div><div class="sb">${esc(a.basis)}</div></div>
+      <div class="tile chgtile"><div class="lb">변경금액 (설계변경 후)</div><div class="vl">${fmt(a.c)}</div><div class="sb">${esc(a.basis)}</div></div>
       <div class="tile"><div class="lb">증감액</div><div class="vl" style="color:var(--${a.diff==null?"muted":a.diff>=0?"up":"dn"})">${a.diff==null?"-":dd(a.diff)}</div><div class="sb">${a.rate==null?"기존 금액 없음":pct(a.rate,2)}</div></div>
       <div class="tile"><div class="lb">직접공사비</div><div class="vl">${dr.c==null?"-":fmt(dr.c)}</div><div class="sb">기존 ${dr.o==null?"-":fmt(dr.o)} · ${dr.diff==null?"-":dd(dr.diff)}</div></div>
       <div class="tile"><div class="lb">항목 구성</div><div class="vl">${chg.counts.new||0}<span style="font-size:13px"> 신규</span></div><div class="sb">증 ${chg.counts.inc||0} · 감 ${chg.counts.dec||0} · 삭제 ${chg.counts.del||0} · 단가 ${chg.counts.upx||0}</div></div>
@@ -705,11 +708,11 @@ function reportReview(R){
   <h2 class="sec">2. 검토 결과</h2>
   <p style="text-align:center;margin:12px 0 14px"><span class="verd ${vcls}">${esc(R.verdict)}</span></p>
   <table>
-    <tr><th style="width:130px">구 분</th><th class="n">기존 금액 (원)</th><th class="n">변경 금액 (원)</th><th class="n">증감 (원)</th><th class="n">증감률</th></tr>
-    <tr><td class="c"><b>${esc(a.basis)}</b></td><td class="n">${a.o==null?"미제출":fmt(a.o)}</td>
-      <td class="n"><b>${fmt(a.c)}</b></td><td class="${ddCls(a.diff)}">${dd(a.diff)}</td>
+    <tr><th style="width:130px">구 분</th><th class="base">기준금액 (원)</th><th class="chg">변경금액 (원)</th><th class="n">증감 (원)</th><th class="n">증감률</th></tr>
+    <tr class="sum"><td class="c"><b>${esc(a.basis)}</b></td><td class="base">${a.o==null?"미제출":fmt(a.o)}</td>
+      <td class="chg"><b>${fmt(a.c)}</b></td><td class="${ddCls(a.diff)}">${dd(a.diff)}</td>
       <td class="c">${a.rate==null?"-":pct(a.rate,2)}</td></tr>
-    <tr><td class="c">직접공사비</td><td class="n">${dr.o==null?"-":fmt(dr.o)}</td><td class="n">${dr.c==null?"-":fmt(dr.c)}</td>
+    <tr class="grp"><td class="c">직접공사비</td><td class="base">${dr.o==null?"-":fmt(dr.o)}</td><td class="chg">${dr.c==null?"-":fmt(dr.c)}</td>
       <td class="${ddCls(dr.diff)}">${dd(dr.diff)}</td><td class="c">${dr.rate==null?"-":pct(dr.rate,2)}</td></tr>
   </table>
   <table style="margin-top:7px">

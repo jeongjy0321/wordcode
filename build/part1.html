@@ -34,6 +34,8 @@
   --up-soft:#fbe6e4;
   --dn:#1b5fa8;
   --dn-soft:#e6eef8;
+  --chg-soft:#f3edff;
+  --chg-bar:#6b4fa8;
   --shadow:0 1px 2px rgba(22,32,43,.06),0 8px 24px rgba(22,32,43,.07);
   --radius:8px;
   --mono:"Noto Sans KR",system-ui,sans-serif;
@@ -65,6 +67,8 @@
     --up-soft:#361e1d;
     --dn:#7fb2e0;
     --dn-soft:#1b2a39;
+    --chg-soft:#2a2340;
+    --chg-bar:#a98fe0;
     --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35);
     color-scheme:dark;
   }
@@ -196,7 +200,31 @@ table.data thead th{
 }
 table.data td.n,table.data th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.data tbody tr:hover{background:var(--surface-2)}
-table.data tr.sum td{font-weight:700;background:var(--surface-2)}
+/* ── 검토결과 금액 열 ──
+   기준금액(당초)은 글자색을 건드리지 않고 경계선으로만 구분하고,
+   변경금액은 배경 하이라이트로 따로 세운다. */
+table.data td.base,table.data th.base{
+  text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;
+  border-left:1px solid var(--line-strong)}
+table.data td.chg,table.data th.chg{
+  text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;
+  background:var(--chg-soft);
+  box-shadow:inset 2px 0 0 var(--chg-bar),inset -2px 0 0 var(--chg-bar)}
+table.data th.chg{font-weight:700}
+/* 증감 — 증액 적색 · 감액 청색 */
+table.data td.up,table.data td.dn{
+  text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+table.data td.up{color:var(--up)}
+table.data td.dn{color:var(--dn)}
+/* 큰주제(대분류) 행 · 소계 행 · 계 행을 셀 단위로 구분 */
+table.data tr.grp td{background:var(--accent-soft);font-weight:700;
+  border-top:1px solid var(--line-strong)}
+table.data tr.grp td.chg{background:var(--chg-soft)}
+table.data tr.sub td{background:var(--surface-2);font-weight:600}
+table.data tr.sum td{font-weight:700;background:var(--surface-2);
+  border-top:2px solid var(--line-strong);border-bottom:2px solid var(--line-strong)}
+table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td{filter:brightness(.98)}
+
 .flag{color:var(--crit);font-weight:700}
 .empty{
   padding:44px 20px;text-align:center;color:var(--muted);font-size:13px;
@@ -283,6 +311,9 @@ table.data tr.sum td{font-weight:700;background:var(--surface-2)}
 .tile .vl{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:3px}
 .tile .sb{font-size:11.5px;color:var(--muted);margin-top:2px}
 .tile.accentbar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+/* 변경금액 타일 — 표의 변경금액 열과 같은 하이라이트 */
+.tile.chgtile{background:var(--chg-soft);border-color:var(--chg-bar)}
+.tile.chgtile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--chg-bar)}
 .tile.cut .vl{color:var(--crit)}
 .tile.keep .vl{color:var(--ok)}
 .sevbar{display:flex;height:8px;border-radius:999px;overflow:hidden;background:var(--surface-2);margin-top:9px}
@@ -429,6 +460,14 @@ table.data tr.sum td{font-weight:700;background:var(--surface-2)}
 .paper .pill.warn{background:#fbf0dc;color:#9a6208;border-color:#9a6208}
 .paper td.up{color:#a52019;text-align:right;font-variant-numeric:tabular-nums}
 .paper td.dn{color:#1b5fa8;text-align:right;font-variant-numeric:tabular-nums}
+.paper td.base,.paper th.base{text-align:right;font-variant-numeric:tabular-nums;border-left:1px solid #b9c2cd}
+.paper td.chg,.paper th.chg{text-align:right;font-variant-numeric:tabular-nums;
+  background:#f3edff;box-shadow:inset 2px 0 0 #6b4fa8,inset -2px 0 0 #6b4fa8}
+.paper tr.grp td,.paper tr.grp th{background:#e6eef6;font-weight:700;border-top:1px solid #b9c2cd}
+.paper tr.grp td.chg{background:#f3edff}
+.paper tr.sub td{background:#f4f6f8;font-weight:600}
+.paper tr.sum td,.paper tr.sum th{border-top:1.4px solid #6b7684;border-bottom:1.4px solid #6b7684}
+
 .report-bar{
   position:sticky;top:94px;z-index:10;display:flex;gap:9px;flex-wrap:wrap;align-items:center;
   padding:11px 15px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
