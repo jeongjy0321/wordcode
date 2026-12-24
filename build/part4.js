@@ -5,8 +5,11 @@
 const el = id => document.getElementById(id);
 const state = {
   files: [], result: null, sheetSel: 0, filter: "all", stdTab: "pumsem", demo: false, chgOpen: false,
-  doc: { opinion:"", actions:"", notes:{} }
+  doc: { opinion:"", actions:"", notes:{}, biz:{}, cost:{}, auto:{} }
 };
+const FRESH_DOC = () => ({ opinion:"", actions:"", notes:{}, biz:{}, cost:{}, auto:{} });
+/* 검토결과에서 자동으로 만들어 넣는 칸 */
+const AUTO_FIELDS = ["b_subject","b_abs","b_rel","b_owner","b_date","b_items","b_plan","b_attach"];
 
 function toast(msg){
   const t = el("toast");
@@ -35,9 +38,16 @@ function saveDoc(){ try{ localStorage.setItem(docKey(), JSON.stringify(state.doc
 function loadDoc(){
   try{
     const raw = localStorage.getItem(docKey());
-    state.doc = raw ? JSON.parse(raw) : { opinion:"", actions:"", notes:{} };
-  }catch(e){ state.doc = { opinion:"", actions:"", notes:{} }; }
+    state.doc = raw ? JSON.parse(raw) : FRESH_DOC();
+  }catch(e){ state.doc = FRESH_DOC(); }
   if(!state.doc.notes) state.doc.notes = {};
+  if(!state.doc.auto){
+    /* 자동기입 표시가 없던 예전 저장본 — 자동 문안은 새 검토결과로 다시 쓰게 한다 */
+    state.doc.auto = {};
+    const b = state.doc.biz || {}, c = state.doc.cost || {};
+    AUTO_FIELDS.forEach(k => { if(b[k] != null) state.doc.auto[k] = b[k]; });
+    if(c.dogup) ["o","c"].forEach(sd => { if(c.dogup[sd] != null) state.doc.auto["cost.dogup." + sd] = c.dogup[sd]; });
+  }
   if(typeof state.doc.opinion !== "string") state.doc.opinion = "";
   if(typeof state.doc.actions !== "string") state.doc.actions = "";
 }
@@ -98,10 +108,13 @@ function renderFiles(){
       f.kind = sel.value;
       f.sheets.forEach(s => s.kind = sel.value);
       renderDocCheck();
+      if(state.result){ rerun(); toast("자료 종류를 바꿔 다시 검토했습니다."); }
     });
     d.querySelector("[data-del]").addEventListener("click", () => {
+      const had = !!state.result;
       state.files = state.files.filter(x => x.id !== f.id);
       renderFiles(); renderDocCheck();
+      if(had){ rerun(); toast("파일을 지우고 다시 검토했습니다."); }
     });
     box.appendChild(d);
   });
@@ -210,17 +223,32 @@ function renderData(){
 }
 
 /* ───────── 3. 검토 결과 ───────── */
-function doReview(){
-  if(!state.files.length){ toast("먼저 파일을 올리거나 예시 데이터를 불러오세요."); return; }
+/* 자료가 바뀌면 검토결과와 보고서를 함께 다시 만든다 (화면 전환 없음) */
+function rerun(){
+  if(!state.files.length){
+    state.result = null;
+    el("tabCount").hidden = true;
+    el("reviewBox").innerHTML = `<div class="card"><div class="empty">아직 검토를 실행하지 않았습니다.</div></div>`;
+    renderData(); renderReport();
+    return null;
+  }
   loadDoc();
+  loadBiz();
   state.result = runReview(state.files, cfgNow());
+  bizAutoFill(state.result);
+  loadBiz();
   renderReview();
   renderReport();
   const n = state.result.findings.length;
   el("tabCount").hidden = n === 0;
   el("tabCount").textContent = n;
+  return state.result;
+}
+function doReview(){
+  if(!state.files.length){ toast("먼저 파일을 올리거나 예시 데이터를 불러오세요."); return; }
+  const R = rerun();
   showView("review");
-  toast(`검토 완료 · 지적사항 ${n}건`);
+  toast(`검토 완료 · 지적사항 ${R.findings.length}건`);
 }
 function autoOpinion(R){
   const a = R.amount, chg = R.chg, sv = R.sev, out = [];
@@ -597,10 +625,330 @@ function findingsDetailTable(R){
     }).join("")}
   </table>`;
 }
+/* ───────── 업무보고(지자체 검토보고) ───────── */
+const COST_ROWS = [
+  {k:"dogup",  n:"도 급 공 사 비"},
+  {k:"gwan",   n:"관 급 자 재 비"},
+  {k:"pgm",    n:"폐기물처리용역비"},
+  {k:"tech",   n:"재해예방기술지도비"}
+];
+function costState(){
+  if(!state.doc.cost) state.doc.cost = {};
+  COST_ROWS.forEach(r => { if(!state.doc.cost[r.k]) state.doc.cost[r.k] = { o:"", c:"" }; });
+  return state.doc.cost;
+}
+function costTotals(){
+  const c = costState();
+  let o = 0, cc = 0, anyO = false, anyC = false;
+  COST_ROWS.forEach(r => {
+    const vo = num(c[r.k].o), vc = num(c[r.k].c);
+    if(String(c[r.k].o).trim() !== ""){ o += vo; anyO = true; }
+    if(String(c[r.k].c).trim() !== ""){ cc += vc; anyC = true; }
+    else if(String(c[r.k].o).trim() !== ""){ cc += vo; }
+  });
+  return { o: anyO ? o : null, c: (anyO || anyC) ? cc : null, anyC };
+}
+function renderCostTable(){
+  const tb = el("bizCostTable") && el("bizCostTable").querySelector("tbody");
+  if(!tb) return;
+  const c = costState(), t = costTotals();
+  tb.innerHTML = COST_ROWS.map(r => {
+    const vo = String(c[r.k].o).trim(), vc = String(c[r.k].c).trim();
+    const d = (vo !== "" && vc !== "") ? num(vc) - num(vo) : null;
+    return `<tr><td>${r.n}</td>
+      <td class="n"><input class="editcell" style="width:132px" type="number" step="1" data-cost="${r.k}" data-f="o" value="${esc(vo)}"></td>
+      <td class="n"><input class="editcell" style="width:132px" type="number" step="1" data-cost="${r.k}" data-f="c" value="${esc(vc)}"></td>
+      <td class="${ddCls(d)}">${d == null ? "-" : dd(d)}</td></tr>`;
+  }).join("") +
+  `<tr class="sum"><td><b>총 공 사 비</b></td><td class="n"><b>${t.o == null ? "-" : fmt(t.o)}</b></td>
+    <td class="n"><b>${t.c == null ? "-" : fmt(t.c)}</b></td>
+    <td class="${ddCls(t.o == null || t.c == null ? null : t.c - t.o)}"><b>${t.o == null || t.c == null ? "-" : dd(t.c - t.o)}</b></td></tr>`;
+  tb.querySelectorAll("[data-cost]").forEach(inp => inp.addEventListener("change", () => {
+    costState()[inp.dataset.cost][inp.dataset.f] = inp.value;
+    saveDoc(); renderCostTable(); renderReport();
+  }));
+}
+/* 본문 줄의 증·감 · 변경값 색 입히기 */
+function bizMark(line){
+  let h = esc(line);
+  h = h.replace(/(→\s*)([^()\[\]]*?)(?=\s*[(\[]|$)/g, (m, a, b) => b.trim() ? a + '<span class="nv">' + b + '</span>' : m);
+  h = h.replace(/([(（\[【])\s*(증|신규|신설|추가)([^)）\]】]*)([)）\]】])/g, '<span class="amt">$1$2$3$4</span>');
+  h = h.replace(/([(（\[【])\s*(감|삭제)([^)）\]】]*)([)）\]】])/g, '<span class="mn">$1$2$3$4</span>');
+  h = h.replace(/^(\([^)]*\))/, '<b>$1</b>');
+  return h;
+}
+function bizItemsHTML(txt){
+  const blocks = String(txt || "").split(/\n\s*\n/).map(b => b.split("\n").filter(x => x.trim())).filter(b => b.length);
+  if(!blocks.length) return `<p class="l1">❍ 기재된 검토의견이 없습니다.</p>`;
+  return blocks.map(b => b.map((ln, i) => {
+    const t = ln.trim();
+    if(i === 0) return `<p class="l1">❍ ${bizMark(t)}</p>`;
+    const m = t.match(/^[-▸▷►‣*·•]\s*(.*)$/);
+    if(m) return `<p class="l2">▸ ${bizMark(m[1])}</p>`;
+    if(/^[※*]/.test(t)) return `<p class="l2">${bizMark(t)}</p>`;
+    return `<p class="l2">${bizMark(t)}</p>`;
+  }).join("")).join("");
+}
+function bizLines(txt, mark){
+  const ls = String(txt || "").split("\n").filter(x => x.trim());
+  return ls.map(x => `<p class="l1">${mark} ${esc(x.trim())}</p>`).join("");
+}
+function pairs(txt){
+  return String(txt || "").split("\n").map(l => l.trim()).filter(Boolean)
+    .map(l => { const p = l.split("|"); return { a:(p[0]||"").trim(), b:(p[1]||"").trim() }; });
+}
+/* 주요 공종 증·감 표 */
+function bizWorkTable(R){
+  if(!R.chg.has || !R.chg.rows.length) return `<p class="l1">❍ 증·감 대비자료가 없습니다.</p>`;
+  const rows = R.chg.rows.filter(r => r.kind !== "same");
+  const sum = rows.reduce((a, r) => ({
+    o: a.o + (r.oA || 0), c: a.c + (r.cA || 0), d: a.d + (r.dAEff || 0)
+  }), { o:0, c:0, d:0 });
+  const dcell = (v, f) => `<td class="${ddCls(v)}">${v == null ? "-" : (v > 0 ? "증) " : v < 0 ? "감) " : "") + f(Math.abs(v))}</td>`;
+  return `<table class="wk">
+    <tr><th rowspan="2">공            종</th><th rowspan="2" style="width:84px">규  격</th><th rowspan="2" style="width:30px">단위</th>
+      <th colspan="3">수  량</th><th colspan="3">금  액 (원)</th><th rowspan="2" style="width:38px">비고</th></tr>
+    <tr><th style="width:48px">당 초</th><th style="width:48px">변 경</th><th style="width:56px">증 · 감</th>
+      <th style="width:70px">당 초</th><th style="width:70px">변 경</th><th style="width:76px">증 · 감</th></tr>
+    ${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.spec||"")}</td><td class="c">${esc(r.unit||"")}</td>
+        <td class="n">${r.oQty == null ? "-" : fmt3(r.oQty)}</td>
+        <td class="n nv">${r.cQty == null ? "-" : fmt3(r.cQty)}</td>
+        ${dcell(r.dQtyCalc, fmt3)}
+        <td class="n">${r.oA == null ? "-" : fmt(Math.round(r.oA))}</td>
+        <td class="n nv">${r.cA == null ? "-" : fmt(Math.round(r.cA))}</td>
+        ${dcell(r.dAEff == null ? null : Math.round(r.dAEff), fmt)}
+        <td class="c">${r.kind === "new" ? "신규" : r.kind === "del" ? "삭제" : r.kind === "upx" ? "단가" : ""}</td></tr>`).join("")}
+    <tr class="tot"><th colspan="6">계</th>
+      <td class="n">${fmt(Math.round(sum.o))}</td>
+      <td class="n nv">${fmt(Math.round(sum.c))}</td>
+      ${dcell(Math.round(sum.d), fmt)}
+      <td></td></tr>
+  </table>`;
+}
+function bizGwanTable(txt){
+  const rows = String(txt || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => l.split("|").map(x => x.trim()));
+  if(!rows.length) return "";
+  return `<h3 class="bz-sec"><span class="no">※</span>주요 관급자재 증·감 내역</h3>
+  <table>
+    <tr><th>품  명</th><th style="width:130px">규  격</th><th style="width:38px">단위</th>
+      <th style="width:62px">당 초</th><th style="width:62px">변 경</th><th style="width:78px">증 · 감</th><th style="width:52px">비고</th></tr>
+    ${rows.map(c => {
+      const o = c[3] === "" || c[3] == null ? null : num(c[3]);
+      const v = c[4] === "" || c[4] == null ? null : num(c[4]);
+      const d = (o == null || v == null) ? null : v - o;
+      return `<tr><td>${esc(c[0]||"")}</td><td>${esc(c[1]||"")}</td><td class="c">${esc(c[2]||"")}</td>
+        <td class="n">${o == null ? "-" : fmt3(o)}</td><td class="n nv">${v == null ? "-" : fmt3(v)}</td>
+        <td class="${ddCls(d)}">${d == null ? "-" : (d > 0 ? "증) " : d < 0 ? "감) " : "") + fmt3(Math.abs(d))}</td>
+        <td class="c">${esc(c[5]||"")}</td></tr>`;
+    }).join("")}
+  </table>`;
+}
+function bizCostTableHTML(){
+  const c = costState(), t = costTotals();
+  const row = (nm, vo, vc) => {
+    const o = String(vo).trim() === "" ? null : num(vo);
+    const v = String(vc).trim() === "" ? null : num(vc);
+    const d = (o == null || v == null) ? null : v - o;
+    return `<tr><td class="c">${nm}</td><td class="n">${o == null ? "-" : fmt(o)}</td>
+      <td class="n nv">${v == null ? (o == null ? "-" : fmt(o)) : fmt(v)}</td>
+      <td class="${ddCls(d)}">${d == null || d === 0 ? "－" : (d > 0 ? "증) " : "감) ") + fmt(Math.abs(d))}</td><td></td></tr>`;
+  };
+  return `<table>
+    <tr><th style="width:150px">구  분</th><th>당  초</th><th>변  경</th><th>증 · 감</th><th style="width:60px">비 고</th></tr>
+    <tr class="sum"><td class="c"><b>총 공 사 비</b></td><td class="n"><b>${t.o == null ? "-" : fmt(t.o)}</b></td>
+      <td class="n nv"><b>${t.c == null ? "-" : fmt(t.c)}</b></td>
+      <td class="${ddCls(t.o == null || t.c == null ? null : t.c - t.o)}"><b>${t.o == null || t.c == null ? "-" : (t.c - t.o >= 0 ? "증) " : "감) ") + fmt(Math.abs(t.c - t.o))}</b></td><td></td></tr>
+    ${COST_ROWS.map(r => row(r.n, c[r.k].o, c[r.k].c)).join("")}
+  </table>
+  <p style="font-size:10px;color:#555;margin-top:3px">(단위: 원)</p>`;
+}
+/* 검토결과로 채운 값은 기억해 두었다가, 검토자가 손대지 않았으면 새 결과로 갱신한다.
+   손으로 고친 칸은 그대로 둔다. */
+function autoSet(id, val){
+  const n = el(id);
+  if(!n) return;
+  if(!state.doc.auto) state.doc.auto = {};
+  const a = state.doc.auto, nv = val == null ? "" : String(val);
+  const cur = String(n.value || "");
+  if(cur.trim() === "" || cur === a[id]){ n.value = nv; a[id] = nv; }
+}
+function autoCost(k, side, val){
+  const c = costState(), key = "cost." + k + "." + side;
+  if(!state.doc.auto) state.doc.auto = {};
+  const a = state.doc.auto, nv = val == null ? "" : String(Math.round(val));
+  const cur = String(c[k][side] == null ? "" : c[k][side]);
+  if(cur.trim() === "" || cur === a[key]){ c[k][side] = nv; a[key] = nv; }
+}
+/* 올린 자료(갑지·내역서)의 머리글에서 공사명을 찾는다 */
+function guessProject(){
+  for(const f of state.files){
+    for(const sh of f.sheets){
+      const lim = Math.min(16, sh.raw.length);
+      for(let i = 0; i < lim; i++){
+        const row = sh.raw[i] || [];
+        for(let j = 0; j < row.length; j++){
+          const t = String(row[j] == null ? "" : row[j]).replace(/\s+/g, " ").trim();
+          if(!t || t.length > 60) continue;
+          const mm = t.match(/^(?:공\s*사\s*명|사\s*업\s*명)\s*[:：]?\s*(.*)$/);
+          if(!mm) continue;
+          if(mm[1] && mm[1].trim()) return mm[1].trim();
+          for(let k = j + 1; k < Math.min(row.length, j + 6); k++){
+            const v = String(row[k] == null ? "" : row[k]).trim();
+            if(v) return v.replace(/\s+/g, " ");
+          }
+        }
+      }
+    }
+  }
+  return "";
+}
+function bizAutoFill(R){
+  if(!state.demo) autoSet("f_project", guessProject());
+  const pj = (el("f_project").value || "").trim();
+  const vd = (el("f_vendor").value || "").trim();
+  const dn = (el("f_docno").value || "").trim();
+  const m = meta();
+  autoSet("b_subject", pj ? `실정보고 검토보고[${pj}]` : "");
+  autoSet("b_abs", pj ? `우리 군에서 시행 중인 「${pj}」 관련 도급사 실정보고에 따른 검토보고임.` : "");
+  autoSet("b_rel", (vd && dn) ? `※ ${vd} ${dn}(${govDate(m.recv)})호 관련` : "");
+  autoSet("b_owner", vd);
+  autoSet("b_date", m.rev);
+  if(R && R.amount){
+    autoCost("dogup", "o", R.amount.o);
+    autoCost("dogup", "c", R.amount.c);
+  }
+  autoSet("b_items", R ? bizItemsDraft(R) : "");
+  autoSet("b_plan",
+    "상기 검토의견과 같이 도급자에게 실정보고 승인사항을 통보하고, 추후 실제 시공한대로 일괄 설계변경 하고자 함.");
+  autoSet("b_attach", "도급사 실정보고 1부.\n변경설계도서 1식.");
+  saveBiz(); saveDoc(); renderCostTable();
+}
+/* 예시 데이터로 채워둔 보고서 기재사항을 모두 비운다 */
+function clearDemoDoc(){
+  try{ localStorage.removeItem(docKey()); }catch(e){}
+  ["f_project","f_vendor","f_docno","f_recv","f_trade","f_reason","f_reviewer"]
+    .forEach(id => { if(el(id)) el(id).value = ""; });
+  ["g_org","g_to","g_via","g_subject","g_signer","g_drafter","g_checker","g_approver",
+   "g_coop","g_sno","g_addr","g_tel","g_mail"].forEach(id => { if(el(id)) el(id).value = ""; });
+  BIZ_FIELDS.forEach(id => { if(el(id)) el(id).value = ""; });
+  state.doc = FRESH_DOC();
+  if(el("f_rev")) el("f_rev").value = todayISO();
+  if(el("g_sdate")) el("g_sdate").value = todayISO();
+  saveDoc();
+  renderCostTable();
+}
+function bizItemsDraft(R){
+  if(!R || !R.chg.has) return "";
+  const u = r => r.unit || "";
+  const grp = { new:[], inc:[], dec:[], del:[], upx:[] };
+  R.chg.rows.forEach(r => { if(grp[r.kind]) grp[r.kind].push(r); });
+  const line = r => `- ${r.name}${r.spec ? "(" + r.spec + ")" : ""} : 당초 ${r.oQty == null ? "-" : fmt3(r.oQty) + u(r)} → 변경 ${r.cQty == null ? "-" : fmt3(r.cQty) + u(r)}` +
+    (r.kind === "new" ? " (신규)" : r.dQtyCalc == null ? "" : ` (${r.dQtyCalc > 0 ? "증" : "감"} ${fmt3(Math.abs(r.dQtyCalc))}${u(r)})`);
+  const amt = rows => {
+    const v = rows.reduce((a, r) => a + (r.dA != null ? r.dA : (r.dACalc || r.cA || 0)), 0);
+    return v ? ` [${v > 0 ? "증" : "감"} ${fmt(Math.round(Math.abs(v) / 1000))}천원]` : "";
+  };
+  const out = [];
+  if(grp.new.length) out.push(`(신규 반영) 현장 실정에 따라 설계에 없던 ${grp.new.length}개 항목의 신규 계상이 필요한 실정임.${amt(grp.new)}\n` + grp.new.map(line).join("\n"));
+  if(grp.inc.length) out.push(`(물량 증가) 실 시공물량 확인 결과 ${grp.inc.length}개 항목의 수량 증가 반영이 필요함.${amt(grp.inc)}\n` + grp.inc.map(line).join("\n"));
+  if(grp.dec.length) out.push(`(물량 감소) 현장 여건에 따라 ${grp.dec.length}개 항목의 수량 감소 반영이 필요함.${amt(grp.dec)}\n` + grp.dec.map(line).join("\n"));
+  if(grp.del.length) out.push(`(설계 삭제) ${grp.del.length}개 항목은 시공이 무의미하여 삭제 반영이 필요함.${amt(grp.del)}\n` + grp.del.map(line).join("\n"));
+  if(grp.upx.length) out.push(`(단가 변경) ${grp.upx.length}개 항목의 적용단가 변경분 검토가 필요함.\n` + grp.upx.map(line).join("\n"));
+  if(R.findings.length) out.push(`(검토 지적사항) 제출 내역 검산 결과 총 ${R.findings.length}건(중대 ${R.sev.crit} · 보완 ${R.sev.warn} · 경미 ${R.sev.minor})의 정정·보완 사항이 확인되어 수정 제출이 필요함.\n` +
+    R.findings.slice(0, 5).map(f => `- [${SEV_LABEL[f.sev]}] ${f.title} : ${f.loc}`).join("\n"));
+  return out.join("\n\n");
+}
+const BIZ_FIELDS = ["b_regno","b_regdate","b_appdate","b_open","b_jg","b_signs","b_coop","b_subject","b_abs","b_rel",
+  "b_pos","b_scale","b_period","b_rate","b_owner","b_items","b_gwan","b_plan","b_attach","b_date","b_dept","b_grade","b_writer"];
+function saveBiz(){
+  if(!state.doc.biz) state.doc.biz = {};
+  BIZ_FIELDS.forEach(id => { if(el(id)) state.doc.biz[id] = el(id).value; });
+  saveDoc();
+}
+function loadBiz(){
+  const b = state.doc.biz || {};
+  BIZ_FIELDS.forEach(id => { if(el(id) && b[id] != null) el(id).value = b[id]; });
+  renderCostTable();
+}
+function reportBiz(R){
+  const m = meta(), v = id => (el(id) ? el(id).value.trim() : "");
+  const signs = pairs(v("b_signs"));
+  const coop = pairs(v("b_coop"));
+  const jg = v("b_jg") === "1";
+  const cols = signs.length ? signs : [{a:"주무관",b:""},{a:"팀장",b:""},{a:"과장",b:""}];
+  const RN = ["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ","Ⅵ","Ⅶ"];
+  const ov = (k, val) => `<p class="l1">❍ <span class="k">${esc(k)}</span> : ${val}</p>`;
+  let sn = 0;
+  const sec = t => `<h3 class="bz-sec"><span class="no">${RN[sn++]}</span>${esc(t)}</h3>`;
+  const attach = String(v("b_attach")).split("\n").map(x => x.trim()).filter(Boolean);
+  const cost = costState(), ct = costTotals();
+
+  return `
+<div class="paper biz" id="paperDoc">
+  <div class="bz-head">
+    <table class="bz-reg">
+      <tr><th>등록번호</th><td>${esc(v("b_regno") || "-")}</td></tr>
+      <tr><th>등록일자</th><td>${esc(govDate(v("b_regdate")))}</td></tr>
+      <tr><th>결재일자</th><td>${esc(govDate(v("b_appdate")))}</td></tr>
+      <tr><th>공개여부</th><td>${esc(v("b_open") || "-")}</td></tr>
+    </table>
+    <div class="bz-name">업 무 보 고</div>
+    <table class="bz-sign">
+      <tr>${cols.map(c => `<th>${esc(c.a)}</th>`).join("")}</tr>
+      ${jg ? `<tr>${cols.map((c, i) => `<td class="jg">${i === cols.length - 1 ? "전결 " + esc(govDate(v("b_appdate"))) : ""}</td>`).join("")}</tr>` : ""}
+      <tr>${cols.map(c => `<td class="nm">${esc(c.b)}</td>`).join("")}</tr>
+      ${coop.length ? `<tr class="cpr"><th>협조자</th><td class="cp" colspan="${Math.max(1, cols.length - 1)}">${coop.map(c => `${esc(c.a)} ${esc(c.b)}`).join("&nbsp;&nbsp;·&nbsp;&nbsp;")}</td></tr>` : ""}
+    </table>
+  </div>
+
+  <div class="bz-subj"><span class="lb">제목</span><span class="cl">:</span><span>${esc(v("b_subject") || ("실정보고 검토보고[" + m.project + "]"))}</span></div>
+
+  <div class="bz-abs">${esc(v("b_abs") || ("「" + m.project + "」 관련 도급사 실정보고에 따른 검토보고임."))}
+    ${v("b_rel") ? `<span class="rel">${esc(v("b_rel"))}</span>` : ""}</div>
+
+  ${sec("공사개요")}
+  ${ov("공사명", esc(m.project))}
+  ${v("b_pos") ? ov("위치", esc(v("b_pos"))) : ""}
+  ${v("b_scale") ? ov("공사규모", esc(v("b_scale"))) : ""}
+  ${ov("공사비", (ct.o == null ? "-" : "금" + fmt(ct.o) + "원") +
+      (ct.o == null ? "" : `<span class="sub1">－ ` +
+      COST_ROWS.filter(r => String(cost[r.k].o).trim() !== "")
+        .map(r => `${r.n.replace(/\s/g, "")} ${fmt(num(cost[r.k].o))}`).join(", ") + `</span>`))}
+  ${v("b_period") ? ov("공사기간", esc(v("b_period"))) : ""}
+  ${ov("도급자", esc(v("b_owner") || m.vendor))}
+
+  ${sec("현황 및 검토의견")}
+  <p class="l1">❍ 본 공사는 ${esc(m.project)}로 ${v("b_rate") ? `현 공정률 ${esc(v("b_rate"))}임.` : "시행 중임."}</p>
+  ${bizItemsHTML(v("b_items"))}
+
+  ${sec("주요 공종 증·감 내역")}
+  ${bizWorkTable(R)}
+  ${bizGwanTable(v("b_gwan"))}
+
+  ${sec("개략공사비 증·감 내역")}
+  ${bizCostTableHTML()}
+
+  ${sec("조치계획")}
+  ${bizLines(v("b_plan"), "❍") || `<p class="l1">❍ 상기 검토의견과 같이 조치하고자 함.</p>`}
+
+  ${attach.length ? `<div class="atc"><span class="lb">붙임</span><span>${
+    attach.map((x, i) => `${attach.length > 1 ? (i + 1) + ". " : ""}${esc(x)}${i === attach.length - 1 ? "&nbsp;&nbsp;끝." : ""}`).join("<br>")
+  }</span></div>` : ""}
+
+  <div class="sgn">${esc(govDate(v("b_date") || m.rev))}&nbsp;&nbsp;&nbsp;${esc(v("b_dept") || "")}&nbsp;&nbsp;&nbsp;${esc(v("b_grade") || "")}&nbsp;&nbsp;&nbsp;${esc(v("b_writer") || m.reviewer)}</div>
+
+  <div class="att-page">
+    <h3>붙임. 공사비 총괄 대비표 (갑지)</h3>
+    ${R.cov.has ? coverTableHTML(R).replace(' class="data"', '') : `<p class="l1">❍ 갑지(공사원가계산서)가 제출되지 않았습니다.</p>`}
+  </div>
+</div>`;
+}
+
 function reportPaper(){
   const R = state.result;
   if(!R) return `<div class="card"><div class="empty">검토를 먼저 실행하면 보고서가 만들어집니다.</div></div>`;
-  return el("f_form").value === "gov" ? reportGov(R) : reportReview(R);
+  const f = el("f_form").value;
+  return f === "biz" ? reportBiz(R) : f === "gov" ? reportGov(R) : reportReview(R);
 }
 function reportGov(R){
   const m = meta(), g = m.g, chg = R.chg, sv = R.sev, a = R.amount, dr = R.direct;
@@ -794,8 +1142,10 @@ function reportReview(R){
 </div>`;
 }
 function renderReport(){
+  const f = el("f_form").value;
   el("reportBox").innerHTML = reportPaper();
-  el("govCard").style.display = el("f_form").value === "gov" ? "" : "none";
+  el("govCard").style.display = f === "gov" ? "" : "none";
+  el("bizCard").style.display = f === "biz" ? "" : "none";
 }
 
 /* ───────── 저장 ───────── */
@@ -845,12 +1195,59 @@ tr.sum td{background:#f4f6f8;font-weight:700}
 .verd{display:inline-block;border:2pt solid currentColor;padding:4px 14px;font-size:14pt;font-weight:700;letter-spacing:.1em}
 .verd.c{color:#a52019}.verd.w{color:#9a6208}.verd.o{color:#136f4f}
 .att-page{border-top:0.5pt dashed #9aa3ad;margin-top:24px;padding-top:16px;page-break-before:always}
+.paper.biz{font-size:11pt;line-height:1.75}
+.paper.biz .bz-head{display:grid;grid-template-columns:minmax(3.6cm,1.15fr) minmax(3cm,1.1fr) minmax(5cm,1.75fr);align-items:stretch;gap:0.25cm;margin-bottom:0.45cm}
+.paper.biz .bz-reg{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.5pt}
+.paper.biz .bz-reg th,.paper.biz .bz-reg td{border:0.5pt solid #111;padding:0 2pt;text-align:center;vertical-align:middle;overflow:hidden}
+.paper.biz .bz-reg th{background:#eef2f6;width:40%;font-weight:400;letter-spacing:0}
+.paper.biz .bz-name{min-width:0;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:20pt;font-weight:700;letter-spacing:.09em;line-height:1}
+.paper.biz .bz-sign{width:100%;border-collapse:collapse;table-layout:fixed;font-size:7.5pt}
+.paper.biz .bz-sign th,.paper.biz .bz-sign td{border:0.5pt solid #111;padding:0 1pt;text-align:center;vertical-align:middle;overflow:hidden;white-space:nowrap}
+.paper.biz .bz-sign th{background:#fff;font-weight:400;letter-spacing:0;white-space:normal;word-break:keep-all;font-size:8pt;line-height:1.1}
+.paper.biz .bz-sign td.nm{font-weight:700;font-size:9pt;vertical-align:bottom;padding-bottom:2pt}
+.paper.biz .bz-sign td.jg{font-size:6.5pt;text-align:right;border-bottom:0;padding:0 2pt;letter-spacing:-0.01em}
+.paper.biz .bz-sign td.cp{text-align:left;font-weight:700;font-size:6.5pt;white-space:normal}
+.paper.biz .bz-subj{border-top:1.5pt solid #111;border-bottom:1.5pt solid #111;padding:5px 2px;margin:0 0 12px;font-size:14pt;font-weight:700}
+.paper.biz .bz-subj .lb{letter-spacing:.5em;margin-right:8px}
+.paper.biz .bz-abs{background:#eef3fb;border:0.5pt solid #c9d6ea;padding:7px 10px;margin:0 0 15px;font-size:10.5pt;line-height:1.7}
+.paper.biz .bz-abs .rel{display:block;text-align:right;font-size:9pt;margin-top:2px}
+.paper.biz h3.bz-sec{display:flex;align-items:center;gap:7px;font-size:12.5pt;margin:17px 0 7px}
+.paper.biz h3.bz-sec .no{display:inline-block;width:17px;height:17px;line-height:17px;text-align:center;background:#1f4e79;color:#fff;font-size:8.5pt;flex:none}
+.paper.biz p.l1{margin:0 0 3px;text-indent:-15px;padding-left:15px}
+.paper.biz p.l2{margin:0 0 3px 16px;text-indent:-14px;padding-left:14px}
+.paper.biz p.l3{margin:0 0 3px 32px;text-indent:-12px;padding-left:12px}
+.paper.biz .nv{color:#a52019;font-weight:700}
+.paper.biz .mn{color:#1b5fa8;font-weight:700}
+.paper.biz .amt{color:#a52019;font-weight:700}
+.paper.biz table{font-size:8.5pt}
+.paper.biz td.nv{color:#a52019;text-align:right}
+.paper.biz table.wk{font-size:7.5pt;table-layout:fixed}
+.paper.biz table.wk th,.paper.biz table.wk td{padding:1.5pt 2pt;word-break:keep-all}
+.paper.biz table.wk td:first-child{word-break:break-all}
+.paper.biz table.wk tr.tot th{background:#e7ecf1;text-align:center}
+.paper.biz table.wk tr.tot td{font-weight:700;background:#f4f6f8}
+.paper.biz .sgn{text-align:center;font-size:13pt;letter-spacing:.12em;margin-top:24px}
+.paper.biz .atc{margin-top:15px;display:flex;gap:10px}
+.paper.biz .atc .lb{flex:none;letter-spacing:.4em;font-weight:700}
+.paper.biz .bz-subj{display:flex;align-items:baseline}
+.paper.biz .bz-subj .lb{width:52px;flex:none;text-align:justify;text-align-last:justify;letter-spacing:normal}
+.paper.biz .bz-subj .cl{flex:none;width:13px;text-align:center}
+.paper.biz .k{display:inline-block;width:62px;text-align:justify;text-align-last:justify}
+.paper.biz .sub1{display:block;margin-left:84px;font-size:9.5pt;text-indent:0;color:#333}
+.paper.biz .bz-reg{height:64pt}
+.paper.biz .bz-reg th,.paper.biz .bz-reg td{height:16pt}
+.paper.biz .bz-sign{height:64pt}
+.paper.biz .bz-sign th{height:13pt}
+.paper.biz .bz-sign td.jg{height:9pt}
+.paper.biz .bz-sign tr.cpr th,.paper.biz .bz-sign td.cp{height:12pt}
+.paper.biz .bz-name{display:flex;align-items:center;justify-content:center}
+td.nv{color:#a52019;text-align:right;font-weight:700}
 .pill{display:inline-block;padding:1px 6px;border:0.5pt solid #9aa3ad;border-radius:8px;font-size:8pt}
 .tiny{font-size:8pt;color:#666}
 ul.rec{margin:4px 0 0;padding-left:18px}
 @media print{body{background:#fff}.paper{max-width:none;margin:0;padding:0}@page{size:A4;margin:20mm 20mm 15mm 20mm}}`;
 
-function paperDocHTML(forWord){
+function paperDocHTML(forWord, autoPrint){
   const p = el("paperDoc");
   if(!p) return "";
   const m = meta();
@@ -859,8 +1256,13 @@ function paperDocHTML(forWord){
 <meta name="ProgId" content="Word.Document"><meta name="Generator" content="Microsoft Word 15">
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->`
     : `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">`;
-  return `${head}<title>${esc(m.g.subject || "설계변경 실정보고 검토")}</title>
-<style>${PRINT_CSS}</style></head><body>${p.outerHTML}</body></html>`;
+  const dt = el("f_form").value === "biz"
+    ? (el("b_subject").value.trim() || "실정보고 검토보고")
+    : (m.g.subject || "설계변경 실정보고 검토");
+  return `${head}<title>${esc(dt)}</title>
+<style>${PRINT_CSS}</style></head><body>${p.outerHTML}${
+  autoPrint ? '<scr' + 'ipt>window.onload=function(){setTimeout(function(){window.print();},350);};</scr' + 'ipt>' : ""
+}</body></html>`;
 }
 async function getDownloads(){
   try{
@@ -879,11 +1281,11 @@ async function saveFile(filename, text, mime){
       toast("저장했습니다 · " + filename);
       return;
     }catch(e){
-      try{
-        await dl.save({ filename, data: text });
-        toast("저장했습니다 · " + filename);
-        return;
-      }catch(e2){ /* 아래로 */ }
+      const code = (e && e.code) || "unavailable";
+      if(code === "declined"){ toast("저장을 취소하셨습니다."); return; }
+      if(copyText(text)){ toast((DL_MSG[code] || "저장하지 못했습니다.") + " 내용을 클립보드에 복사했습니다. (" + code + ")"); return; }
+      toast((DL_MSG[code] || "저장하지 못했습니다.") + " (" + code + ")");
+      return;
     }
   }
   if(copyText(text)) toast("이 화면에서는 파일 저장을 지원하지 않아 내용을 클립보드에 복사했습니다.");
@@ -1024,6 +1426,15 @@ async function importPumsem(file){
 async function takeFiles(fl){
   const arr = Array.from(fl || []);
   if(!arr.length) return;
+  let wasDemo = false;
+  if(state.demo){            /* 예시 데이터 위에 실제 자료를 올리면 예시는 통째로 비운다 */
+    state.files = [];
+    state.result = null;
+    el("tabCount").hidden = true;
+    clearDemoDoc();
+    state.demo = false;
+    wasDemo = true;
+  }
   let ok = 0, red = 0;
   for(const f of arr){
     try{
@@ -1035,7 +1446,9 @@ async function takeFiles(fl){
   }
   state.demo = false;
   renderFiles();
-  if(ok) toast(`${ok}개 파일을 읽었습니다.` + (red ? ` 붉은색 표기 ${red}셀을 변경분으로 인식했습니다.` : " 붉은색 표기는 없었습니다."));
+  if(wasDemo){ renderData(); renderReport(); }
+  if(ok) toast(`${ok}개 파일을 읽었습니다.` + (wasDemo ? " 예시 데이터와 예시 보고서 기재사항은 지웠습니다." : "") +
+    (red ? ` 붉은색 표기 ${red}셀을 변경분으로 인식했습니다.` : " 붉은색 표기는 없었습니다."));
 }
 const drop = el("drop");
 drop.addEventListener("click", () => el("fileInput").click());
@@ -1048,7 +1461,9 @@ el("fileInput").addEventListener("change", e => { takeFiles(e.target.files); e.t
 el("btnRun").addEventListener("click", doReview);
 el("btnRun2").addEventListener("click", doReview);
 el("btnClear").addEventListener("click", () => {
+  const wasDemo = state.demo;
   state.files = []; state.result = null; state.demo = false;
+  if(wasDemo) clearDemoDoc();
   el("tabCount").hidden = true;
   renderFiles(); renderData();
   el("reviewBox").innerHTML = `<div class="card"><div class="empty">아직 검토를 실행하지 않았습니다.</div></div>`;
@@ -1062,14 +1477,76 @@ el("btnTheme").addEventListener("click", () => {
   document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
 });
 el("f_form").addEventListener("change", renderReport);
-el("btnSaveDoc").addEventListener("click", () => {
+function docBaseName(){
+  const f = el("f_form").value;
+  const nm = f === "biz" ? "업무보고_실정보고검토보고" : f === "gov" ? "설계변경실정보고_검토결과통보" : "설계변경실정보고_검토서";
+  return `${nm}_${safeName(el("f_docno").value)}`;
+}
+const DL_MSG = {
+  rejected_extension: "이 확장자는 저장이 막혀 있습니다.",
+  extension_not_enabled: "이 환경에서는 해당 형식을 저장할 수 없습니다.",
+  declined: "저장을 취소하셨습니다.",
+  rate_limited: "저장 요청이 몰렸습니다. 잠시 뒤 다시 눌러 주세요.",
+  too_large: "파일이 너무 큽니다.",
+  host_unavailable: "이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 PC에서 열어 주세요.",
+  unavailable: "이 화면에서는 파일 저장을 쓸 수 없습니다.",
+  bad_request: "파일을 만드는 중 문제가 생겼습니다."
+};
+/* alt: 확장자가 막혔을 때 대신 쓸 파일명 */
+async function saveBinary(filename, u8, mime, alt){
+  const dl = await getDownloads();
+  if(!dl){ toast("이 화면에서는 파일 저장을 지원하지 않습니다. 브라우저에서 아티팩트를 열어 다시 시도하세요."); return null; }
+  const blob = new Blob([u8], { type: mime });
+  try{
+    await dl.save({ filename, data: blob });
+    return filename;
+  }catch(e){
+    const code = (e && e.code) || "unavailable";
+    if(code === "rejected_extension" && alt){
+      try{
+        await dl.save({ filename: alt, data: blob });
+        return alt;
+      }catch(e2){
+        toast((DL_MSG[(e2 && e2.code) || "unavailable"] || "저장하지 못했습니다.") + " (" + ((e2 && e2.code) || "?") + ")");
+        return null;
+      }
+    }
+    toast((DL_MSG[code] || "저장하지 못했습니다.") + " (" + code + ")");
+    return null;
+  }
+}
+el("btnSaveWord").addEventListener("click", async () => {
   if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
-  const nm = el("f_form").value === "gov" ? "설계변경실정보고_검토결과통보" : "설계변경실정보고_검토서";
-  saveFile(`${nm}_${safeName(el("f_docno").value)}.doc`, paperDocHTML(true), "application/msword");
+  const p = el("paperDoc");
+  if(!p){ toast("보고서가 아직 만들어지지 않았습니다."); return; }
+  let pkg;
+  try{ pkg = buildDocx(p); }
+  catch(e){ toast("Word 문서를 만들지 못했습니다. HTML로 저장해 열어 보세요."); return; }
+  const got = await saveBinary(`${docBaseName()}.docx`, pkg,
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  if(got) toast("Word 파일로 저장했습니다 · 한글에서도 바로 열립니다");
+});
+el("btnSaveHwp").addEventListener("click", async () => {
+  if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
+  const p = el("paperDoc");
+  if(!p){ toast("보고서가 아직 만들어지지 않았습니다."); return; }
+  let pkg;
+  try{
+    pkg = buildHwpx(p, el("f_form").value === "biz" ? (el("b_subject").value.trim() || "업무보고") : "설계변경 실정보고 검토");
+  }catch(e){
+    toast("한글 문서를 만들지 못했습니다. Word용 .doc로 저장해 한글에서 불러오기 하세요.");
+    return;
+  }
+  const base = docBaseName();
+  const got = await saveBinary(`${base}.hwpx`, pkg, "application/hwp+zip", `${base}.hwpx.zip`);
+  if(got && /\.zip$/.test(got))
+    toast("받은 파일 이름 끝의 .zip 을 지워 " + base + ".hwpx 로 바꾼 뒤 한글에서 여세요.");
+  else if(got)
+    toast("한글 파일로 저장했습니다 · 한글에서 열어 다른 이름으로 저장 → .hwp");
 });
 el("btnSaveHtml").addEventListener("click", () => {
   if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
-  saveFile(`설계변경검토서_${safeName(el("f_docno").value)}.html`, paperDocHTML(false), "text/html;charset=utf-8");
+  saveFile(`${docBaseName()}.html`, paperDocHTML(false), "text/html;charset=utf-8");
 });
 el("btnSaveCsv").addEventListener("click", () => {
   if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
@@ -1095,10 +1572,61 @@ el("stdSearch").addEventListener("input", () => renderStd());
 ["f_project","f_vendor","f_recv","f_rev","f_trade","f_reviewer","f_reason",
  "g_org","g_to","g_via","g_subject","g_signer","g_drafter","g_checker","g_approver",
  "g_coop","g_sno","g_sdate","g_open","g_addr","g_tel","g_mail"].forEach(id =>
-  el(id).addEventListener("input", () => { if(state.result) renderReport(); }));
-el("f_docno").addEventListener("change", () => { if(state.result){ loadDoc(); renderReview(); renderReport(); } });
+  el(id).addEventListener("input", () => {
+    if(!state.result) return;
+    bizAutoFill(state.result); loadBiz(); renderReport();
+  }));
+el("f_docno").addEventListener("change", () => {
+  if(!state.result) return;
+  loadDoc(); loadBiz();
+  bizAutoFill(state.result); loadBiz();
+  renderReview(); renderReport();
+});
+BIZ_FIELDS.forEach(id => {
+  const n = el(id);
+  if(!n) return;
+  n.addEventListener(n.tagName === "SELECT" || n.type === "date" ? "change" : "input", () => { saveBiz(); renderReport(); });
+});
+el("btnBizAuto").addEventListener("click", () => {
+  if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
+  if(!state.doc.auto) state.doc.auto = {};
+  AUTO_FIELDS.forEach(k => { if(el(k)) state.doc.auto[k] = el(k).value; });
+  const cc = costState();
+  ["o","c"].forEach(sd => { state.doc.auto["cost.dogup." + sd] = String(cc.dogup[sd] == null ? "" : cc.dogup[sd]); });
+  bizAutoFill(state.result); loadBiz(); renderReport();
+  toast("검토결과로 업무보고 항목을 채웠습니다.");
+});
+el("btnBizReset").addEventListener("click", () => {
+  BIZ_FIELDS.forEach(id => { if(el(id)) el(id).value = ""; });
+  state.doc.biz = {};
+  state.doc.cost = {};
+  state.doc.auto = {};
+  saveDoc();
+  if(state.result){ bizAutoFill(state.result); loadBiz(); }
+  else renderCostTable();
+  renderReport();
+  toast("보고서 기재사항을 비우고 검토결과로 다시 채웠습니다.");
+});
+el("btnSavePdf").addEventListener("click", () => {
+  if(!state.result){ toast("검토를 먼저 실행하세요."); return; }
+  saveFile(`${docBaseName()}_인쇄용.html`, paperDocHTML(false, true), "text/html;charset=utf-8");
+  toast("저장한 파일을 열면 인쇄창이 뜹니다. 대상을 'PDF로 저장'으로 고르세요.");
+});
 
 /* ───────── 시작 ───────── */
+const DEMO_BIZ = {
+  b_regno: "○○과-00000",
+  b_open: "비공개(5,6)",
+  b_signs: "주무관|○ ○ ○\n공무팀장|○ ○ ○\n○○과장|○ ○ ○",
+  b_coop: "재무과장|○ ○ ○",
+  b_pos: "○○시 ○○구 ○○동 일원",
+  b_scale: "지하주차장 램프부 옹벽 L=12m, T=500mm",
+  b_period: "2026. 3. 2. ~ 2026. 12. 31.",
+  b_rate: "약 60%",
+  b_dept: "건설과",
+  b_grade: "시설7급",
+  b_writer: "○ ○ ○"
+};
 function loadDemo(manual){
   state.files = demoFiles();
   state.demo = true;
@@ -1120,13 +1648,28 @@ function loadDemo(manual){
   el("g_open").value = g.open; el("g_addr").value = g.addr; el("g_tel").value = g.tel; el("g_mail").value = g.mail;
   renderFiles();
   loadDoc();
+  loadBiz();
+  Object.entries(DEMO_BIZ).forEach(([k, val]) => { if(el(k) && !el(k).value) el(k).value = val; });
   state.result = runReview(state.files, cfgNow());
+  bizAutoFill(state.result);
+  loadBiz();
   el("tabCount").hidden = false;
   el("tabCount").textContent = state.result.findings.length;
   renderReview();
   renderReport();
   if(manual){ showView("review"); toast(`예시 실정보고를 검토했습니다 · 지적사항 ${state.result.findings.length}건`); }
 }
+function syncTopbar(){
+  const tb = document.querySelector(".topbar");
+  if(!tb) return;
+  document.documentElement.style.setProperty("--topbar-h", tb.offsetHeight + "px");
+}
+window.addEventListener("resize", syncTopbar);
+if(window.ResizeObserver){
+  const tb = document.querySelector(".topbar");
+  if(tb) new ResizeObserver(syncTopbar).observe(tb);
+}
+syncTopbar();
 loadStd();
 el("f_rev").value = todayISO();
 loadDemo(false);

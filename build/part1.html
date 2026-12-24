@@ -276,6 +276,9 @@ table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td
 .checklist .mk.off{background:var(--crit-soft);color:var(--crit);border-color:var(--crit)}
 .form2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
 .form2 .wide{grid-column:1/-1}
+h5.subh{font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.03em;margin:18px 0 9px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+h5.subh:first-child{margin-top:0}
+.card-b code{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--surface-2);padding:1px 4px;border-radius:3px}
 @media (max-width:560px){.form2{grid-template-columns:1fr}}
 
 /* ───── 2. 데이터 ───── */
@@ -457,6 +460,45 @@ table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td
 .paper.gov .gv-foot{border-top:1.6px solid #111;margin-top:22px;padding-top:7px;font-size:10.5px;line-height:1.7;color:#333}
 .paper.gov .gv-foot .r{display:flex;gap:14px;flex-wrap:wrap}
 .paper.gov .gv-foot b{letter-spacing:.1em}
+/* ── 업무보고 (지자체 실정보고 검토보고) ── */
+.paper.biz{font-size:13px;line-height:1.75;padding:38px 44px 44px}
+.paper.biz .bz-head{display:grid;grid-template-columns:minmax(150px,1.15fr) minmax(120px,1.1fr) minmax(210px,1.75fr);align-items:stretch;gap:9px;margin-bottom:17px}
+.paper.biz .bz-reg{width:100%;height:86px;border-collapse:collapse;table-layout:fixed;font-size:10px}
+.paper.biz .bz-reg th,.paper.biz .bz-reg td{border:1px solid #111;padding:0 5px;height:21px;line-height:1.2;text-align:center;vertical-align:middle;overflow:hidden}
+.paper.biz .bz-reg th{background:#eef2f6;width:40%;font-weight:400;color:#333;letter-spacing:0}
+.paper.biz .bz-name{min-width:0;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-family:var(--display);font-size:27px;font-weight:700;letter-spacing:.1em;line-height:1}
+.paper.biz .bz-sign{width:100%;height:86px;border-collapse:collapse;table-layout:fixed;font-size:10px}
+.paper.biz .bz-sign th,.paper.biz .bz-sign td{border:1px solid #111;padding:0 2px;min-width:0;line-height:1.2;text-align:center;vertical-align:middle;overflow:hidden;white-space:nowrap}
+.paper.biz .bz-sign th{background:#fff;font-weight:400;color:#333;height:18px;letter-spacing:0;white-space:normal;word-break:keep-all;font-size:10px;line-height:1.1}
+.paper.biz .bz-sign td.jg{font-size:8.5px;color:#333;text-align:right;height:12px;border-bottom:0;padding:0 4px;letter-spacing:-.01em}
+.paper.biz .bz-sign td.nm{font-weight:700;font-size:12px;vertical-align:bottom;padding-bottom:4px}
+.paper.biz .bz-sign tr.cpr th{background:#eef2f6;height:17px}
+.paper.biz .bz-sign td.cp{text-align:left;font-weight:700;height:17px;font-size:9px;white-space:normal}
+.paper.biz .bz-subj{border-top:2px solid #111;border-bottom:2px solid #111;padding:7px 2px;margin:0 0 14px;font-family:var(--display);font-size:16.5px;font-weight:700;display:flex;align-items:baseline;gap:0}
+.paper.biz .bz-subj .lb{width:58px;flex:none;display:inline-block;text-align:justify;text-align-last:justify}
+.paper.biz .bz-subj .cl{flex:none;width:14px;text-align:center}
+.paper.biz .k{display:inline-block;width:68px;text-align:justify;text-align-last:justify;vertical-align:baseline}
+.paper.biz .sub1{display:block;margin-left:92px;font-size:11.5px;text-indent:0;color:#333}
+.paper.biz .bz-abs{background:#eef3fb;border:1px solid #c9d6ea;padding:9px 12px;margin:0 0 18px;font-size:12.5px;line-height:1.7}
+.paper.biz .bz-abs .rel{display:block;text-align:right;font-size:11px;margin-top:3px;color:#333}
+.paper.biz h3.bz-sec{display:flex;align-items:center;gap:8px;font-family:var(--display);font-size:15px;margin:20px 0 9px;letter-spacing:.04em}
+.paper.biz h3.bz-sec .no{display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;background:#1f4e79;color:#fff;font-size:11px;flex:none}
+.paper.biz p.l1{margin:0 0 4px;text-indent:-16px;padding-left:16px}
+.paper.biz p.l2{margin:0 0 4px 16px;text-indent:-15px;padding-left:15px}
+.paper.biz p.l3{margin:0 0 4px 33px;text-indent:-13px;padding-left:13px}
+.paper.biz .nv{color:#a52019;font-weight:700}
+.paper.biz .mn{color:#1b5fa8;font-weight:700}
+.paper.biz .amt{color:#a52019;font-weight:700}
+.paper.biz table{font-size:11px}
+.paper.biz td.up,.paper.biz td.dn{font-weight:700}
+.paper.biz table.wk{font-size:10px;table-layout:fixed}
+.paper.biz table.wk th,.paper.biz table.wk td{padding:2px 3px;word-break:keep-all}
+.paper.biz table.wk td:first-child{word-break:break-all}
+.paper.biz table.wk tr.tot th{background:#e7ecf1;text-align:center}
+.paper.biz table.wk tr.tot td{font-weight:700;background:#f4f6f8}
+.paper.biz .sgn{text-align:center;font-family:var(--display);font-size:16px;letter-spacing:.12em;margin-top:28px}
+.paper.biz .atc{margin-top:18px;display:flex;gap:10px}
+.paper.biz .atc .lb{flex:none;letter-spacing:.4em;font-weight:700}
 .paper .att-page{border-top:1px dashed #9aa3ad;margin-top:30px;padding-top:18px}
 .paper .att-page h3{font-family:var(--display);font-size:15px;margin-bottom:9px;letter-spacing:.04em}
 .paper tr.sum td,.paper tr.sum th{background:#f4f6f8;font-weight:700}
@@ -477,10 +519,12 @@ table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td
 .paper tr.sum td,.paper tr.sum th{border-top:1.4px solid #6b7684;border-bottom:1.4px solid #6b7684}
 
 .report-bar{
-  position:sticky;top:94px;z-index:10;display:flex;gap:9px;flex-wrap:wrap;align-items:center;
-  padding:11px 15px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
-  margin-bottom:18px;box-shadow:var(--shadow);
+  position:sticky;top:var(--topbar-h,94px);z-index:20;display:flex;gap:9px;flex-wrap:wrap;align-items:center;
+  padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius);
+  border-top:0;margin:-22px -20px 18px;box-shadow:0 6px 18px -10px rgba(0,0,0,.35);
 }
+.report-bar::before{content:"";position:absolute;left:0;right:0;top:-22px;height:22px;background:var(--surface-bg,var(--bg));z-index:-1}
+.report-bar .hint{flex-basis:100%;margin-top:-1px}
 @media print{
   .topbar,.report-bar,.view:not(.on),#toast{display:none!important}
   body{background:#fff}
@@ -658,16 +702,91 @@ table.data tr.grp:hover td,table.data tr.sub:hover td,table.data tr.sum:hover td
       <div class="field" style="min-width:186px">
         <label for="f_form">보고서 양식</label>
         <select id="f_form">
-          <option value="gov" selected>공문서 — 설계변경 실정보고</option>
+          <option value="biz" selected>업무보고 — 실정보고 검토보고 (지자체 양식)</option>
+          <option value="gov">공문서 — 설계변경 실정보고 통보</option>
           <option value="review">사내 검토서</option>
         </select>
       </div>
-      <button class="btn primary" id="btnSaveDoc" type="button">한글(HWP)용 저장</button>
-      <button class="btn" id="btnSaveHtml" type="button">HTML 저장</button>
+      <button class="btn primary" id="btnSaveHwp" type="button">한글 저장 (.hwpx)</button>
+      <button class="btn primary" id="btnSaveWord" type="button">Word 저장 (.docx)</button>
+      <button class="btn" id="btnSavePdf" type="button">PDF 인쇄용</button>
+      <button class="btn" id="btnSaveHtml" type="button">HTML</button>
       <button class="btn" id="btnSaveCsv" type="button">지적사항 CSV</button>
       <button class="btn" id="btnCopy" type="button">본문 복사</button>
-      <span class="spacer"></span>
-      <span class="small muted">한글(HWP)용 파일은 한글에서 <b>불러오기</b>로 열어 편집한 뒤 .hwp로 저장하세요.</span>
+      <span class="small muted hint"><b>한글</b> : .hwpx(한글 공개표준)로 저장합니다. 한글 2014 이상에서 바로 열리고 <b>다른 이름으로 저장 → .hwp</b> 가 됩니다. 이진 .hwp는 브라우저에서 만들 수 없습니다. 저장창이 .hwpx를 막으면 <b>….hwpx.zip</b> 으로 내려받아지니 파일명 끝의 <b>.zip</b> 만 지우면 됩니다. &nbsp;·&nbsp; <b>Word</b> : .docx로 저장하며 한글에서도 바로 열립니다. &nbsp;·&nbsp; <b>PDF</b> : 받은 파일을 열면 인쇄창이 떠서 대상을 <b>PDF로 저장</b>으로 고르면 됩니다.</span>
+    </div>
+    <div class="card" id="bizCard" style="margin-bottom:18px">
+      <div class="card-h"><h2>업무보고 기재사항</h2><span class="sub">지자체 실정보고 검토보고(업무보고) 양식에 들어가는 항목입니다</span>
+        <span class="spacer"></span>
+        <button class="btn sm" id="btnBizAuto" type="button">검토결과로 자동 채우기</button>
+        <button class="btn sm ghost" id="btnBizReset" type="button">기재사항 비우기</button>
+      </div>
+      <div class="card-b">
+        <h5 class="subh">문서관리 · 결재</h5>
+        <div class="form2" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+          <div class="field"><label for="b_regno">등록번호</label><input id="b_regno" placeholder="○○과-00000"></div>
+          <div class="field"><label for="b_regdate">등록일자</label><input id="b_regdate" type="date"></div>
+          <div class="field"><label for="b_appdate">결재일자</label><input id="b_appdate" type="date"></div>
+          <div class="field"><label for="b_open">공개여부</label><input id="b_open" placeholder="비공개(5,6) / 부분공개(5) / 대국민 공개"></div>
+          <div class="field"><label for="b_jg">전결 표기</label>
+            <select id="b_jg"><option value="1" selected>전결 (결재일자 표기)</option><option value="0">표기 없음</option></select></div>
+          <div class="field wide"><label for="b_signs">결재란 (한 줄에 <b>직위|성명</b>, 왼쪽부터)</label>
+            <textarea id="b_signs" style="min-height:74px" placeholder="주무관|○○○&#10;○○팀장|○○○&#10;○○과장|○○○"></textarea></div>
+          <div class="field wide"><label for="b_coop">협조자 (한 줄에 <b>직위|성명</b>)</label>
+            <textarea id="b_coop" style="min-height:54px" placeholder="재무과장|○○○&#10;○○팀장|○○○"></textarea></div>
+        </div>
+
+        <h5 class="subh">제목 · 머리글</h5>
+        <div class="form2" style="grid-template-columns:1fr">
+          <div class="field"><label for="b_subject">제목</label><input id="b_subject" placeholder="실정보고(1회) 검토보고[○○ 도로개설공사]"></div>
+          <div class="field"><label for="b_abs">머리글 요약문</label>
+            <textarea id="b_abs" style="min-height:58px" placeholder="우리 군 도로개설 사업으로 시행 중인 「○○공사」 현장 실정보고(1회)에 따른 검토보고임."></textarea></div>
+          <div class="field"><label for="b_rel">관련 근거 (※ 줄)</label><input id="b_rel" placeholder="※ (주)○○건설 2026-58(2026.7.15.)호 관련"></div>
+        </div>
+
+        <h5 class="subh">공사개요</h5>
+        <div class="form2" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+          <div class="field"><label for="b_pos">위치</label><input id="b_pos" placeholder="○○면 ○○리 000번지 일원"></div>
+          <div class="field"><label for="b_scale">공사규모</label><input id="b_scale" placeholder="도로개설 L=150m, B=6m"></div>
+          <div class="field"><label for="b_period">공사기간</label><input id="b_period" placeholder="2025. 11. 14. ~ 2026. 8. 9."></div>
+          <div class="field"><label for="b_rate">현 공정률</label><input id="b_rate" placeholder="약 55%"></div>
+          <div class="field wide"><label for="b_owner">도급자 · 수급인</label><input id="b_owner" placeholder="(주)○○건설 대표 ○○○"></div>
+        </div>
+
+        <h5 class="subh">개략공사비 증·감 (원 단위로 입력, 총공사비는 자동 합산)</h5>
+        <div class="tblwrap">
+          <table class="data" id="bizCostTable">
+            <thead><tr><th>구 분</th><th class="n">당 초</th><th class="n">변 경</th><th class="n">증 · 감</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:6px">변경란을 비우면 보고서에 “－”(변경 없음)으로 찍힙니다. 도급공사비 당초·변경은 <b>검토결과로 자동 채우기</b>를 누르면 갑지 금액으로 채워집니다.</p>
+
+        <h5 class="subh">현황 및 검토의견 (항목 사이를 빈 줄로 띄우세요)</h5>
+        <div class="field">
+          <textarea id="b_items" style="min-height:190px" placeholder="(현황①) 기존 측구 손상으로 집수정 설치가 무의미하여 삭제 반영. [감 3,175천원]&#10;- 집수정(type-1 0.9*0.9) : 당초 4EA → 변경 3EA (감 1EA)&#10;- 다중벽관 접합 및 부설(D500) : 당초 50m → 변경 36m (감 14m)&#10;&#10;(현황②) 공사구간 인근 포트홀 다수 발생으로 절삭포장 반영. [증 18,400천원]&#10;- 절삭후 아스팔트 덧씌우기 : 당초 273㎡ → 변경 1,028㎡ (증 755㎡)"></textarea>
+        </div>
+        <p class="small muted" style="margin-top:6px">첫 줄은 <b>❍</b>, <code>-</code> · <code>▸</code> · <code>·</code> 로 시작하는 줄은 <b>▸</b> 로 찍힙니다. <code>→</code> 뒤의 변경값과 <code>(증 …)</code>·<code>[증 …천원]</code>은 붉은색, <code>(감 …)</code>은 파란색으로 자동 표기됩니다.</p>
+
+        <h5 class="subh">관급자재 증·감 (한 줄에 <b>품명|규격|단위|당초|변경|비고</b> — 없으면 비워 두세요)</h5>
+        <div class="field">
+          <textarea id="b_gwan" style="min-height:80px" placeholder="레미콘|25-21-120|㎥|144|152|&#10;PE다중벽관|D450mm|m|105|114|"></textarea>
+        </div>
+
+        <h5 class="subh">조치계획 · 붙임 · 작성자</h5>
+        <div class="form2" style="grid-template-columns:1fr">
+          <div class="field"><label for="b_plan">조치계획 (한 줄에 한 건)</label>
+            <textarea id="b_plan" style="min-height:70px" placeholder="상기 검토의견과 같이 도급자에게 실정보고 승인사항을 통보하고, 추후 실제 시공한대로 일괄 설계변경 하고자 함."></textarea></div>
+          <div class="field"><label for="b_attach">붙임 (한 줄에 한 건, 마지막에 ‘끝.’ 자동)</label>
+            <textarea id="b_attach" style="min-height:60px" placeholder="도급사 실정보고(1회) 1부."></textarea></div>
+        </div>
+        <div class="form2" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+          <div class="field"><label for="b_date">작성일자</label><input id="b_date" type="date"></div>
+          <div class="field"><label for="b_dept">부서</label><input id="b_dept" placeholder="건설과"></div>
+          <div class="field"><label for="b_grade">직급</label><input id="b_grade" placeholder="시설7급"></div>
+          <div class="field"><label for="b_writer">작성자</label><input id="b_writer" placeholder="홍 길 동"></div>
+        </div>
+      </div>
     </div>
     <div class="card" id="govCard" style="margin-bottom:18px">
       <div class="card-h"><h2>공문 기재사항</h2><span class="sub">공문서 양식에 들어가는 항목입니다</span></div>
